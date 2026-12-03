@@ -363,21 +363,29 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 			end
 		end
 
-		local search = root:CreateTemplate("SearchBoxTemplate")
-		search:AddInitializer(function(box)
-			if not box.asmOriginal then
-				box.asmOriginal = {
-					OnTextChanged = box:GetScript("OnTextChanged"),
-					OnEscapePressed = box:GetScript("OnEscapePressed"),
-					OnEnterPressed = box:GetScript("OnEnterPressed"),
-				}
+		-- The search box sits inside a full-width row instead of being the row
+		-- itself: its border art reaches a few pixels past the box, and the
+		-- menu's scrolling list clips anything outside a row. Insetting it in
+		-- the row and anchoring its right edge to the list keeps the whole box
+		-- visible with or without the scroll bar.
+		local SEARCH_INSET = 8
+		local searchRow = root:CreateFrame()
+		searchRow:AddInitializer(function(row)
+			row:SetSize(menuWidth - 24, 26)
+			local box = row.asmSearch
+			if not box then
+				box = CreateFrame("EditBox", nil, row, "SearchBoxTemplate")
+				box:SetHeight(20)
+				box:SetAutoFocus(false)
+				box:SetTextInsets(16, 20, 0, 0)   -- clear the magnifier and clear button
+				row.asmSearch = box
 			end
-			box:SetSize(menuWidth - 24, 20)
-			-- The menu doesn't keep SearchBoxTemplate's text insets, so set them
-			-- here: left clears the magnifying glass, right clears the clear button.
-			box:SetTextInsets(16, 20, 0, 0)
+			box:ClearAllPoints()
+			box:SetPoint("LEFT", row, "LEFT", SEARCH_INSET, 0)
+			box:SetPoint("RIGHT", row:GetParent() or row, "RIGHT", -SEARCH_INSET, 0)
+			box:Show()
 			box:SetText(filter)
-			box:SetScript("OnTextChanged", function(self, userInput)
+			box:SetScript("OnTextChanged", function(self)
 				SearchBoxTemplate_OnTextChanged(self)
 				local text = self:GetText()
 				if text ~= (owner.asmFilter or "") then
@@ -400,30 +408,24 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 					Changed()
 				end
 			end)
-			-- Once the menu has laid out, fit the box to the space the list
-			-- actually has (narrower when the scroll bar is showing), keeping the
-			-- same margin on both sides; then keep typing in it.
+			-- Keep typing in the box after the menu is reopened.
 			C_Timer.After(0, function()
-				if not box:IsVisible() then
-					return
+				if box:IsVisible() then
+					box:SetFocus()
+					box:SetCursorPosition(#box:GetText())
 				end
-				local parent = box:GetParent()
-				local parentLeft, boxLeft = parent and parent:GetLeft(), box:GetLeft()
-				if parentLeft and boxLeft and parent:GetWidth() > 0 then
-					local margin = math.max(boxLeft - parentLeft, 0)
-					box:SetWidth(math.max(parent:GetWidth() - margin * 2, 60))
-				end
-				box:SetFocus()
-				box:SetCursorPosition(#box:GetText())
 			end)
 		end)
-		search:AddResetter(function(box)
-			if box.asmOriginal then
-				box:SetScript("OnTextChanged", box.asmOriginal.OnTextChanged)
-				box:SetScript("OnEscapePressed", box.asmOriginal.OnEscapePressed)
-				box:SetScript("OnEnterPressed", box.asmOriginal.OnEnterPressed)
+		searchRow:AddResetter(function(row)
+			-- Rows are pooled by the menu; leave nothing behind for other menus.
+			local box = row.asmSearch
+			if box then
+				box:SetScript("OnTextChanged", SearchBoxTemplate_OnTextChanged)
+				box:SetScript("OnEscapePressed", nil)
+				box:SetScript("OnEnterPressed", nil)
+				box:ClearFocus()
+				box:Hide()
 			end
-			box:ClearFocus()
 		end)
 		root:CreateDivider()
 
