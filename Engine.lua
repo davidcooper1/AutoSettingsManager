@@ -83,16 +83,32 @@ local function PlanSignature(plan)
 	return table.concat(parts, ";")
 end
 
-local function DescribePlan(plan, intro)
-	local lines = { intro }
-	if #plan.changes > 0 then
-		table.insert(lines, "")
-		for _, c in ipairs(plan.changes) do
-			local from = c.from and ("|cff9d9d9d" .. c.from .. "|r" .. ARROW) or ""
-			table.insert(lines, BULLET .. "|cffffd100" .. c.label .. ":|r " .. from .. "|cffffffff" .. c.to .. "|r")
-		end
+local function ChangeLines(plan)
+	local lines = {}
+	for _, c in ipairs(plan.changes) do
+		local from = c.from and ("|cff9d9d9d" .. c.from .. "|r" .. ARROW) or ""
+		table.insert(lines, BULLET .. "|cffffd100" .. c.label .. ":|r " .. from .. "|cffffffff" .. c.to .. "|r")
 	end
 	return table.concat(lines, "\n")
+end
+
+-- The dialog's own text is centered, so the list of changes goes in a frame
+-- passed as StaticPopup_Show's insertedFrame, which the dialog places under
+-- its text. The heading stays centered; the list is left-aligned.
+local LIST_WIDTH = 290
+local changeList = CreateFrame("Frame")
+changeList:Hide()
+changeList.text = changeList:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+changeList.text:SetPoint("TOPLEFT", 0, -6)
+changeList.text:SetWidth(LIST_WIDTH)
+changeList.text:SetJustifyH("LEFT")
+changeList.text:SetJustifyV("TOP")
+changeList.text:SetSpacing(2)
+
+local function ChangeListFrame(plan)
+	changeList.text:SetText(ChangeLines(plan))
+	changeList:SetSize(LIST_WIDTH, changeList.text:GetStringHeight() + 12)
+	return changeList
 end
 
 -- ---------------------------------------------------------------------------
@@ -198,7 +214,7 @@ function ns:Evaluate(reason)
 		return
 	end
 	StaticPopup_Hide(DIALOG)
-	StaticPopup_Show(DIALOG, DescribePlan(plan, "|cffffd100" .. ns.TITLE .. "|r wants to make these changes:"), nil, plan)
+	StaticPopup_Show(DIALOG, "|cffffd100" .. ns.TITLE .. "|r wants to make these changes:", nil, plan, ChangeListFrame(plan))
 end
 
 -- "Run Now" on a rule: apply its actions straight away, ignoring its conditions.
