@@ -83,6 +83,7 @@ end
 local function MigrateDB(db)
 	db.version = db.version or ns.DB_VERSION
 	db.rules = db.rules or {}
+	db.actions = db.actions or {}   -- pre-built actions from the Actions tab
 	db.options = db.options or {}
 	if db.options.promptOnMatch == nil then
 		db.options.promptOnMatch = true
@@ -101,6 +102,10 @@ end)
 
 function ns:GetRules()
 	return ns.db and ns.db.rules or {}
+end
+
+function ns:GetActions()
+	return ns.db and ns.db.actions or {}
 end
 
 SLASH_AUTOSETTINGSMANAGER1 = "/asm"

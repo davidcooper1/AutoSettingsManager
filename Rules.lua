@@ -320,6 +320,45 @@ end
 -- ---------------------------------------------------------------------------
 -- Actions
 -- ---------------------------------------------------------------------------
+-- A pre-built action from the Actions tab: { id, name, steps = { action, ... } }.
+-- Steps use every action type except "runaction".
+function Rules.NewPrebuilt()
+	return { id = ns:NewID(), name = "", steps = {} }
+end
+
+function Rules.FindPrebuilt(actions, id)
+	for _, p in ipairs(actions or {}) do
+		if p.id == id then
+			return p
+		end
+	end
+end
+
+function Rules.PrebuiltName(p)
+	return (p and p.name and strtrim(p.name) ~= "") and p.name or "Unnamed action"
+end
+
+-- Replaces each "Run Action" with the steps of the action it names.
+-- Returns a list of { action, ruleIndex }.
+function Rules.Expand(list, actions, ruleIndex, out)
+	out = out or {}
+	for _, action in ipairs(list) do
+		if action.kind == "runaction" then
+			local p = Rules.FindPrebuilt(actions, action.actionId)
+			if p then
+				for _, step in ipairs(p.steps) do
+					if step.kind ~= "runaction" then
+						table.insert(out, { action = step, ruleIndex = ruleIndex })
+					end
+				end
+			end
+		else
+			table.insert(out, { action = action, ruleIndex = ruleIndex })
+		end
+	end
+	return out
+end
+
 function Rules.IsAddOnStateAction(action)
 	return action.kind == "enableaddon" or action.kind == "disableaddon"
 end
@@ -344,8 +383,16 @@ function Rules.ActionLabel(action)
 	return (action.addonTitle or action.addon or action.sv or "Addon") .. " profile", action.profile or "?"
 end
 
-function Rules.ActionProblem(action)
-	if action.kind == "editmode" then
+function Rules.ActionProblem(action, actions)
+	if action.kind == "runaction" then
+		if not action.actionId then
+			return "No action selected."
+		end
+		if not Rules.FindPrebuilt(actions or ns:GetActions(), action.actionId) then
+			return "The action this used has been deleted."
+		end
+		return nil
+	elseif action.kind == "editmode" then
 		return ns.EditMode:GetProblem(action)
 	elseif Rules.IsAddOnStateAction(action) then
 		return ns.AddOnState:GetProblem(action)

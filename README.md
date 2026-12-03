@@ -6,7 +6,7 @@ Works on **Retail** and **Forever** (the `_Camelot.toc` flavor).
 
 ## Using it
 
-Open **Options → AddOns → Auto Settings Manager**, or type `/asm`.
+Open **Options → AddOns → Auto Settings Manager**, or type `/asm`. The page has two tabs, **Rules** and **Actions**; **Save** at the top saves both.
 
 - **New Rule** adds a rule. Each rule starts with **If**: choose a condition type, then a comparison and a value.
 - **+ AND** / **+ OR** next to a condition turns it into a group with another condition. Inside an AND group a condition only offers **+ OR** (and the other way round), which starts a nested group. When a group is down to one condition it turns back into a plain condition.
@@ -14,9 +14,14 @@ Open **Options → AddOns → Auto Settings Manager**, or type `/asm`.
   - **Switch Edit Mode Layout** picks one of your Edit Mode layouts.
   - **Switch Addon Profile** picks any addon that registers its settings with AceDB-3.0, and one of its profiles.
   - **Enable Addon** / **Disable Addon** turns an installed addon on or off for the current character, like the game's AddOn list. This takes effect after a UI reload, so after applying it the addon offers to reload for you.
+  - **Run Action** runs one of the actions you've built on the Actions tab.
 - **Run Now** applies a rule's actions immediately, without checking its conditions.
-- **Save** stores your rules. Edits aren't stored or acted on until you press it, so nothing runs while you're still building rules. If you close the Settings window with unsaved changes you can save them, discard them, or keep editing (Escape discards).
+- **Save** stores your rules and actions. Edits aren't stored or acted on until you press it, so nothing runs while you're still building rules. If you close the Settings window with unsaved changes you can save them, discard them, or keep editing (Escape discards).
 - When you save, a group inside a group with the same AND/OR is merged into its parent (`A AND (B AND C)` becomes `A AND B AND C`). Rules that were simplified are marked on the page.
+
+### Actions tab
+
+**New Action** adds a named action made of steps, set up like a rule's Then block (every action type except Run Action). Use it from any rule with **Run Action**; when the rule runs, the action's steps are applied in order. If you delete an action that rules use, those rules are flagged.
 
 Rules are checked top to bottom, and every rule that matches runs. A rule is skipped when one of its required conditions conflicts with a condition that was already true in an earlier rule that ran (for example, `Class is Priest` rules out `Specialization is Rogue - Assassination`). When two matching rules change the same thing, the later rule wins.
 

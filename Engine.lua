@@ -67,9 +67,7 @@ function ns:PlanForMatches(statuses)
 	local sources = {}
 	for i, rule in ipairs(ns:GetRules()) do
 		if statuses[i].state == "match" then
-			for _, action in ipairs(rule.actions) do
-				table.insert(sources, { action = action, ruleIndex = i })
-			end
+			Rules.Expand(rule.actions, ns:GetActions(), i, sources)
 		end
 	end
 	return ns:BuildPlan(sources)
@@ -231,11 +229,9 @@ function ns:Evaluate(reason)
 end
 
 -- "Run Now" on a rule: apply its actions straight away, ignoring its conditions.
-function ns:RunRule(rule)
-	local sources = {}
-	for _, action in ipairs(rule.actions) do
-		table.insert(sources, { action = action })
-	end
+-- actions: the pre-built actions to use for "Run Action" (the page's draft).
+function ns:RunRule(rule, actions)
+	local sources = Rules.Expand(rule.actions, actions or ns:GetActions())
 	local plan = ns:BuildPlan(sources)
 	if #plan.changes > 0 then
 		ns:ApplyPlan(plan)
@@ -284,10 +280,12 @@ ns:On("PLAYER_REGEN_ENABLED", function()
 	end
 end)
 
--- Called by the Save button. Rules being edited are never evaluated; only
--- saved rules are, so nothing runs while the player is still building them.
-function ns:SaveRules(rules)
+-- Called by the Save button with both tabs. Rules being edited are never
+-- evaluated; only saved rules are, so nothing runs while the player is still
+-- building them.
+function ns:SaveAll(rules, actions)
 	ns.db.rules = rules
+	ns.db.actions = actions
 	lastPromptKey = nil
 	ns:Fire("StatusChanged")
 	Schedule(0.5)

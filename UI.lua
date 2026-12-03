@@ -73,43 +73,15 @@ local title = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightHuge")
 title:SetPoint("TOPLEFT", 7, -22)
 title:SetText(ns.TITLE)
 
-local newRuleButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-newRuleButton:SetSize(110, 22)
-newRuleButton:SetPoint("TOPRIGHT", -36, -16)
-newRuleButton:SetText("New Rule")
-
+-- Fixed header: the title, plus Save (which saves both tabs) and its status.
 local saveButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 saveButton:SetSize(96, 22)
-saveButton:SetPoint("RIGHT", newRuleButton, "LEFT", -4, 0)
+saveButton:SetPoint("TOPRIGHT", -36, -16)
 saveButton:SetText(SAVE or "Save")
 
 local saveStatus = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 saveStatus:SetPoint("RIGHT", saveButton, "LEFT", -10, 0)
 saveStatus:SetJustifyH("RIGHT")
-
--- ---------------------------------------------------------------------------
--- Draft: the page edits a copy of the saved rules. Nothing is stored or
--- evaluated until Save is pressed.
--- ---------------------------------------------------------------------------
-local draft, dirty = nil, false
-local simplified = {}   -- rule id -> groups merged by the last Save
-local lastSaveMessage
-
-local function Draft()
-	if not draft then
-		draft = ns.DeepCopy(ns:GetRules())
-	end
-	return draft
-end
-
-local function UpdateSaveState()
-	saveButton:SetEnabled(dirty)
-	if dirty then
-		saveStatus:SetText("|cffff8000Unsaved changes|r")
-	else
-		saveStatus:SetText(lastSaveMessage or "")
-	end
-end
 
 local divider = panel:CreateTexture(nil, "ARTWORK")
 if not divider:SetAtlas("Options_HorizontalDivider", true) then
@@ -120,8 +92,103 @@ divider:SetPoint("TOP", 0, -50)
 divider:SetPoint("LEFT", 0, 0)
 divider:SetPoint("RIGHT", -20, 0)
 
+-- ---------------------------------------------------------------------------
+-- Tabs: the same MinimalTabTemplate and radio button group the Settings
+-- window uses for its own Game / AddOns tabs.
+-- ---------------------------------------------------------------------------
+local TAB_RULES, TAB_ACTIONS = 1, 2
+local currentTab = TAB_RULES
+
+local function MakeTab(text)
+	local tab = CreateFrame("Button", nil, panel, "MinimalTabTemplate")
+	tab:SetHeight(37)
+	tab.baseText = text
+	tab.Text:SetText(text)
+	tab:SetWidth(tab.Text:GetStringWidth() + 40)
+	return tab
+end
+
+local rulesTab = MakeTab("Rules")
+rulesTab:SetPoint("TOPLEFT", 6, -54)
+local actionsTab = MakeTab("Actions")
+actionsTab:SetPoint("TOPLEFT", rulesTab, "TOPRIGHT", 5, 0)
+
+-- Each tab has its own description and "New" button above the shared list.
+local tabInfo = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+tabInfo:SetPoint("TOPLEFT", 7, -104)
+tabInfo:SetPoint("RIGHT", -160, 0)
+tabInfo:SetJustifyH("LEFT")
+
+local newRuleButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+newRuleButton:SetSize(110, 22)
+newRuleButton:SetPoint("TOPRIGHT", -36, -99)
+newRuleButton:SetText("New Rule")
+
+local newActionButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+newActionButton:SetSize(110, 22)
+newActionButton:SetPoint("TOPRIGHT", -36, -99)
+newActionButton:SetText("New Action")
+
+local TAB_TEXT = {
+	[TAB_RULES] = {
+		info = "Every rule that matches runs its actions, top to bottom.",
+		empty = "You haven't created any rules yet.\n\nClick |cffffd100New Rule|r to add one.",
+	},
+	[TAB_ACTIONS] = {
+		info = "Name a set of changes once, then use it in any rule with Run Action.",
+		empty = "You haven't created any actions yet.\n\nClick |cffffd100New Action|r to add one.",
+	},
+}
+
+-- ---------------------------------------------------------------------------
+-- Draft: the page edits a copy of the saved rules and actions. Nothing is
+-- stored or evaluated until Save is pressed; Save saves both tabs.
+-- ---------------------------------------------------------------------------
+local draft = nil
+local dirtyTabs = { [TAB_RULES] = false, [TAB_ACTIONS] = false }
+local simplified = {}   -- rule id -> groups merged by the last Save
+local lastSaveMessage
+
+local function EnsureDraft()
+	if not draft then
+		draft = { rules = ns.DeepCopy(ns:GetRules()), actions = ns.DeepCopy(ns:GetActions()) }
+	end
+	return draft
+end
+
+local function Draft()
+	return EnsureDraft().rules
+end
+
+local function DraftActions()
+	return EnsureDraft().actions
+end
+
+local function IsDirty()
+	return dirtyTabs[TAB_RULES] or dirtyTabs[TAB_ACTIONS]
+end
+
+local function UpdateSaveState()
+	local dirty = IsDirty()
+	saveButton:SetEnabled(dirty)
+	if dirty then
+		saveStatus:SetText("|cffff8000Unsaved changes|r")
+	else
+		saveStatus:SetText(lastSaveMessage or "")
+	end
+	-- A tab with unsaved edits gets an orange marker.
+	for index, tab in ipairs({ rulesTab, actionsTab }) do
+		local text = tab.baseText
+		if dirtyTabs[index] then
+			text = text .. " |cffff8000*|r"
+		end
+		tab.Text:SetText(text)
+		tab:SetWidth(tab.Text:GetStringWidth() + 40)
+	end
+end
+
 local scroll = CreateFrame("ScrollFrame", nil, panel, SCROLL_TEMPLATE)
-scroll:SetPoint("TOPLEFT", 0, -58)
+scroll:SetPoint("TOPLEFT", 0, -130)
 scroll:SetPoint("BOTTOMRIGHT", -26, 4)
 
 local content = CreateFrame("Frame", nil, scroll)
@@ -131,7 +198,6 @@ scroll:SetScrollChild(content)
 local emptyText = content:CreateFontString(nil, "ARTWORK", "GameFontDisableLarge")
 emptyText:SetPoint("TOP", scroll, "TOP", 0, -40)
 emptyText:SetWidth(420)
-emptyText:SetText("You haven't created any rules yet.\n\nClick |cffffd100New Rule|r to add one.")
 
 -- ---------------------------------------------------------------------------
 -- Widget pools
@@ -246,15 +312,34 @@ local dropdownPool = NewPool(function()
 	return dd
 end)
 
-local allPools = { bgPool, headerBgPool, textPool, linePool, buttonPool, closePool, upPool, downPool, dropdownPool }
+local editPool = NewPool(function()
+	local box = CreateFrame("EditBox", nil, content, "InputBoxTemplate")
+	box:SetAutoFocus(false)
+	box:SetFontObject("ChatFontNormal")
+	box:SetMaxLetters(60)
+	box:SetScript("OnEnterPressed", EditBox_ClearFocus)
+	box:SetScript("OnEscapePressed", EditBox_ClearFocus)
+	return box
+end)
+
+local allPools = { bgPool, headerBgPool, textPool, linePool, buttonPool, closePool, upPool, downPool, dropdownPool, editPool }
 
 -- ---------------------------------------------------------------------------
 -- Helpers
 -- ---------------------------------------------------------------------------
 local Refresh
 
+-- Marks the visible tab as changed. Without rebuild, only the save state is
+-- updated (used while typing in a name field so it keeps focus).
+local function MarkDirty()
+	dirtyTabs[currentTab] = true
+	lastSaveMessage = nil
+	wipe(simplified)
+	UpdateSaveState()
+end
+
 local function Changed()
-	dirty = true
+	dirtyTabs[currentTab] = true
 	lastSaveMessage = nil
 	wipe(simplified)
 	UpdateSaveState()
@@ -630,12 +715,18 @@ end
 -- ---------------------------------------------------------------------------
 -- Actions
 -- ---------------------------------------------------------------------------
-local ACTION_KINDS = {
+-- Steps of a pre-built action can't run other actions; rules can.
+local STEP_KINDS = {
 	{ value = "editmode", label = "Switch Edit Mode Layout", color = "ffffd100" },
 	{ value = "addon", label = "Switch Addon Profile", color = "ffffd100" },
 	{ value = "enableaddon", label = "Enable Addon", color = "ffffd100" },
 	{ value = "disableaddon", label = "Disable Addon", color = "ffffd100" },
 }
+local RULE_KINDS = {}
+for _, k in ipairs(STEP_KINDS) do
+	table.insert(RULE_KINDS, k)
+end
+table.insert(RULE_KINDS, { value = "runaction", label = "Run Action", color = "ffffd100" })
 
 local function NewAction(kind, old)
 	-- Switching between Enable and Disable keeps the chosen addon.
@@ -645,14 +736,15 @@ local function NewAction(kind, old)
 	return { kind = kind }
 end
 
-local function DrawActions(rule, x, y)
-	for j, action in ipairs(rule.actions) do
+-- Draws a list of actions: a rule's Then block, or a pre-built action's steps.
+local function DrawActions(list, x, y, kinds, emptyMessage)
+	for j, action in ipairs(list) do
 		local num = Text(x, y - 7, j .. ".", "GameFontNormal")
 		num:SetWidth(18)
 		local cx = x + 20
-		Dropdown(cx, y - 2, 180, ACTION_KINDS, action.kind, function(kind)
+		Dropdown(cx, y - 2, 180, kinds, action.kind, function(kind)
 			if kind ~= action.kind then
-				rule.actions[j] = NewAction(kind, action)
+				list[j] = NewAction(kind, action)
 			end
 		end)
 		cx = cx + 186
@@ -682,7 +774,24 @@ local function DrawActions(rule, x, y)
 			cx = cx + 166
 		end
 
-		if Rules.IsAddOnStateAction(action) then
+		if action.kind == "runaction" then
+			-- Run Action: pick one of the actions from the Actions tab.
+			local options, found = {}, nil
+			for _, p in ipairs(DraftActions()) do
+				table.insert(options, { value = p.id, label = Rules.PrebuiltName(p) })
+				if p.id == action.actionId then
+					found = p.id
+				end
+			end
+			local defaultText = #options > 0 and "Choose an action..." or "No actions yet (see Actions tab)"
+			if action.actionId and not found then
+				defaultText = "|cffff4040Deleted action|r"
+			end
+			Dropdown(cx, y - 2, 200, options, found, function(id)
+				action.actionId = id
+			end, defaultText)
+			cx = cx + 206
+		elseif Rules.IsAddOnStateAction(action) then
 			-- Enable / Disable: just the addon, no "to" value.
 			local options, found = {}, nil
 			for _, a in ipairs(ns.AddOnState:GetAddOns()) do
@@ -734,24 +843,24 @@ local function DrawActions(rule, x, y)
 		end
 
 		Close(cx, y - 3, function()
-			table.remove(rule.actions, j)
+			table.remove(list, j)
 			Changed()
 		end, "Remove action")
 		y = y - ROW_H
 
-		local problem = Rules.ActionProblem(action)
-		if problem and (action.addon or action.sv or action.layout or action.profile) then
+		local problem = Rules.ActionProblem(action, DraftActions())
+		if problem and (action.addon or action.sv or action.layout or action.profile or action.actionId) then
 			local warn = Text(x + 20, y + 2, "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t " .. problem, "GameFontRedSmall", 520)
 			warn:SetWordWrap(true)
 			y = y - math.max(16, warn:GetStringHeight() + 4)
 		end
 	end
-	if #rule.actions == 0 then
-		Text(x, y - 4, "No actions yet. This rule won't change anything when it matches.", "GameFontDisableSmall")
+	if #list == 0 then
+		Text(x, y - 4, emptyMessage, "GameFontDisableSmall")
 		y = y - 20
 	end
 	Button(x, y - 4, "Add Action", 110, function()
-		table.insert(rule.actions, NewAction("editmode"))
+		table.insert(list, NewAction("editmode"))
 		Changed()
 	end)
 	return y - 32
@@ -803,7 +912,7 @@ local function DrawRule(rule, index, statuses, y, width)
 		Changed()
 	end)
 	local run = Button(right - 180, y - 6, "Run Now", 100, function()
-		ns:RunRule(rule)
+		ns:RunRule(rule, DraftActions())
 		C_Timer.After(0.2, Refresh)
 	end)
 	run.asmTooltip = { "Run Now", "Apply this rule's actions now, without checking its conditions." }
@@ -833,7 +942,7 @@ local function DrawRule(rule, index, statuses, y, width)
 	y = y - 8
 	Text(PAD, y - 4, "Then", "GameFontNormalLarge")
 	y = y - 28
-	y = DrawActions(rule, PAD + LABEL_W, y)
+	y = DrawActions(rule.actions, PAD + LABEL_W, y, RULE_KINDS, "No actions yet. This rule won't change anything when it matches.")
 
 	local height = cardTop - y
 	local bg = Acquire(bgPool)
@@ -852,6 +961,85 @@ local function DrawRule(rule, index, statuses, y, width)
 	return y - CARD_GAP
 end
 
+-- ---------------------------------------------------------------------------
+-- Pre-built actions (Actions tab)
+-- ---------------------------------------------------------------------------
+StaticPopupDialogs.AUTOSETTINGSMANAGER_DELETE_ACTION = {
+	text = "Delete the action \"%s\"?%s",
+	button1 = DELETE or "Delete",
+	button2 = CANCEL or "Cancel",
+	OnAccept = function(_, prebuilt)
+		local actions = DraftActions()
+		for i, p in ipairs(actions) do
+			if p == prebuilt then
+				table.remove(actions, i)
+				break
+			end
+		end
+		Changed()
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	showAlert = true,
+	preferredIndex = 3,
+}
+
+local function UsageCount(prebuilt)
+	local count = 0
+	for _, rule in ipairs(Draft()) do
+		for _, action in ipairs(rule.actions) do
+			if action.kind == "runaction" and action.actionId == prebuilt.id then
+				count = count + 1
+				break
+			end
+		end
+	end
+	return count
+end
+
+local function DrawPrebuilt(prebuilt, y, width)
+	local cardTop = y
+	local right = width - PAD
+
+	-- Header: name field, usage, delete.
+	Text(PAD, y - 11, "Name", "GameFontNormalLarge")
+	local box = Acquire(editPool)
+	box:SetSize(260, 20)
+	Place(box, PAD + 58, y - 7)
+	box:SetText(prebuilt.name or "")
+	box:SetCursorPosition(0)
+	box:SetScript("OnTextChanged", function(self, userInput)
+		if userInput then
+			prebuilt.name = self:GetText()
+			MarkDirty()
+		end
+	end)
+	local used = UsageCount(prebuilt)
+	Text(PAD + 58 + 272, y - 12, used == 0 and "Not used by any rule"
+		or ("Used by " .. used .. (used == 1 and " rule" or " rules")), "GameFontDisableSmall")
+	Close(right - 24, y - 5, function()
+		StaticPopup_Show("AUTOSETTINGSMANAGER_DELETE_ACTION", Rules.PrebuiltName(prebuilt),
+			used > 0 and "\nRules that run it will be flagged." or "", prebuilt)
+	end, "Delete action")
+	y = y - 34 - 10
+
+	-- Steps: like a rule's Then block, without Run Action.
+	y = DrawActions(prebuilt.steps, PAD, y, STEP_KINDS, "No actions yet. Running this won't change anything.")
+
+	local height = cardTop - y
+	local bg = Acquire(bgPool)
+	bg:SetColorTexture(0, 0, 0, 0.3)
+	bg:SetPoint("TOPLEFT", content, "TOPLEFT", 0, cardTop)
+	bg:SetSize(width, height)
+	local header = Acquire(headerBgPool)
+	header:SetColorTexture(1, 1, 1, 0.06)
+	header:SetPoint("TOPLEFT", content, "TOPLEFT", 0, cardTop)
+	header:SetSize(width, 34)
+	Rail(0, cardTop, y, { 0.35, 0.35, 0.35 })
+	return y - CARD_GAP
+end
+
 function Refresh()
 	if not panel:IsVisible() or not ns.db then
 		return
@@ -861,6 +1049,23 @@ function Refresh()
 	end
 	local width = math.max(scroll:GetWidth(), 300)
 	content:SetWidth(width)
+
+	local onRules = currentTab == TAB_RULES
+	tabInfo:SetText(TAB_TEXT[currentTab].info)
+	emptyText:SetText(TAB_TEXT[currentTab].empty)
+	newRuleButton:SetShown(onRules)
+	newActionButton:SetShown(not onRules)
+
+	if not onRules then
+		local actions = DraftActions()
+		emptyText:SetShown(#actions == 0)
+		local y = -4
+		for _, prebuilt in ipairs(actions) do
+			y = DrawPrebuilt(prebuilt, y, width)
+		end
+		content:SetHeight(#actions == 0 and scroll:GetHeight() or (-y + 8))
+		return
+	end
 
 	local rules = Draft()
 	emptyText:SetShown(#rules == 0)
@@ -888,8 +1093,8 @@ local function Save()
 			simplified[rule.id] = n
 		end
 	end
-	ns:SaveRules(ns.DeepCopy(Draft()))
-	dirty = false
+	ns:SaveAll(ns.DeepCopy(Draft()), ns.DeepCopy(DraftActions()))
+	dirtyTabs[TAB_RULES], dirtyTabs[TAB_ACTIONS] = false, false
 	lastSaveMessage = "|cff1eff00Saved.|r"
 	UpdateSaveState()
 	Refresh()
@@ -897,7 +1102,7 @@ end
 
 local function Discard()
 	draft = nil
-	dirty = false
+	dirtyTabs[TAB_RULES], dirtyTabs[TAB_ACTIONS] = false, false
 	lastSaveMessage = nil
 	wipe(simplified)
 	UpdateSaveState()
@@ -905,17 +1110,38 @@ end
 
 saveButton:SetScript("OnClick", Save)
 
-newRuleButton:SetScript("OnClick", function()
-	table.insert(Draft(), Rules.NewRule())
-	Changed()
+local function ScrollToEnd()
 	C_Timer.After(0.05, function()
 		scroll:SetVerticalScroll(scroll:GetVerticalScrollRange())
 	end)
+end
+
+newRuleButton:SetScript("OnClick", function()
+	table.insert(Draft(), Rules.NewRule())
+	Changed()
+	ScrollToEnd()
 end)
 
+newActionButton:SetScript("OnClick", function()
+	table.insert(DraftActions(), Rules.NewPrebuilt())
+	Changed()
+	ScrollToEnd()
+end)
+
+local tabGroup = CreateRadioButtonGroup()
+tabGroup:AddButtons({ rulesTab, actionsTab })
+tabGroup:SelectAtIndex(TAB_RULES)
+tabGroup:RegisterCallback(ButtonGroupBaseMixin.Event.Selected, function(_, _, index)
+	if index and index ~= currentTab then
+		currentTab = index
+		scroll:SetVerticalScroll(0)
+		Refresh()
+	end
+end, panel)
+
 panel:SetScript("OnShow", function()
-	if not dirty then
-		draft = nil   -- start from the saved rules
+	if not IsDirty() then
+		draft = nil   -- start from the saved rules and actions
 		lastSaveMessage = nil
 		wipe(simplified)
 	end
@@ -927,7 +1153,7 @@ end)
 -- handler (selectCallbackByIndex). Escape closes the dialog and discards, the
 -- same as the Discard button.
 StaticPopupDialogs.AUTOSETTINGSMANAGER_UNSAVED = {
-	text = "You have unsaved changes to your " .. ns.TITLE .. " rules.",
+	text = "You have unsaved changes in " .. ns.TITLE .. ".",
 	button1 = SAVE or "Save",
 	button2 = "Discard",
 	button3 = "Keep Editing",
@@ -978,7 +1204,7 @@ ns:RegisterCallback("DatabaseReady", function()
 	ns.category = category
 	if SettingsPanel then
 		SettingsPanel:HookScript("OnHide", function()
-			if dirty then
+			if IsDirty() then
 				StaticPopup_Show("AUTOSETTINGSMANAGER_UNSAVED")
 			end
 		end)
