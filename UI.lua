@@ -701,22 +701,16 @@ end
 ns.RefreshUI = Refresh
 
 local function Save()
-	local merged = 0
 	wipe(simplified)
 	for _, rule in ipairs(Draft()) do
 		local n = Rules.Simplify(rule)
 		if n > 0 then
 			simplified[rule.id] = n
-			merged = merged + n
 		end
 	end
 	ns:SaveRules(ns.DeepCopy(Draft()))
 	dirty = false
-	if merged > 0 then
-		lastSaveMessage = "|cffffd100Saved. Simplified " .. merged .. (merged == 1 and " group" or " groups") .. " (marked below).|r"
-	else
-		lastSaveMessage = "|cff1eff00Saved.|r"
-	end
+	lastSaveMessage = "|cff1eff00Saved.|r"
 	UpdateSaveState()
 	Refresh()
 end
