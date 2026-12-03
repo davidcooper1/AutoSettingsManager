@@ -373,6 +373,9 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 				}
 			end
 			box:SetSize(menuWidth - 24, 20)
+			-- The menu doesn't keep SearchBoxTemplate's text insets, so set them
+			-- here: left clears the magnifying glass, right clears the clear button.
+			box:SetTextInsets(16, 20, 0, 0)
 			box:SetText(filter)
 			box:SetScript("OnTextChanged", function(self, userInput)
 				SearchBoxTemplate_OnTextChanged(self)
