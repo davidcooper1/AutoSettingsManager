@@ -363,11 +363,11 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 			end
 		end
 
-		-- The search box sits inside a full-width row instead of being the row
-		-- itself: its border art reaches a few pixels past the box, and the
-		-- menu's scrolling list clips anything outside a row. Insetting it in
-		-- the row and anchoring its right edge to the list keeps the whole box
-		-- visible with or without the scroll bar.
+		-- The search box sits inside its own row, inset on both sides: its border
+		-- art reaches a few pixels past the box, and the menu clips anything
+		-- outside a row. After the menu lays out, the row is widened to end at
+		-- the visible edge of the list (left of the scroll bar when there is
+		-- one, see MenuProxyMixin:InitScrollLayout).
 		local SEARCH_INSET = 8
 		local searchRow = root:CreateFrame()
 		searchRow:AddInitializer(function(row)
@@ -382,7 +382,7 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 			end
 			box:ClearAllPoints()
 			box:SetPoint("LEFT", row, "LEFT", SEARCH_INSET, 0)
-			box:SetPoint("RIGHT", row:GetParent() or row, "RIGHT", -SEARCH_INSET, 0)
+			box:SetPoint("RIGHT", row, "RIGHT", -SEARCH_INSET, 0)
 			box:Show()
 			box:SetText(filter)
 			box:SetScript("OnTextChanged", function(self)
@@ -408,12 +408,29 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 					Changed()
 				end
 			end)
-			-- Keep typing in the box after the menu is reopened.
 			C_Timer.After(0, function()
-				if box:IsVisible() then
-					box:SetFocus()
-					box:SetCursorPosition(#box:GetText())
+				if not box:IsVisible() then
+					return
 				end
+				-- Find the menu that owns this row, then the right edge of the
+				-- area its rows are visible in.
+				local menu = row:GetParent()
+				while menu and not (menu.ScrollBox and menu.ScrollBar) do
+					menu = menu:GetParent()
+				end
+				local right
+				if menu and menu.ScrollBox:IsShown() then
+					right = menu.ScrollBox:GetRight()
+				elseif menu then
+					right = menu:GetRight() and (menu:GetRight() - SEARCH_INSET)
+				end
+				local left = row:GetLeft()
+				if right and left and right - left > 60 then
+					row:SetWidth(right - left)
+				end
+				-- Keep typing in the box after the menu is reopened.
+				box:SetFocus()
+				box:SetCursorPosition(#box:GetText())
 			end)
 		end)
 		searchRow:AddResetter(function(row)
