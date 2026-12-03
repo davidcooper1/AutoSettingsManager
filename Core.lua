@@ -69,6 +69,27 @@ function ns:NewID()
 	return string.format("%x%04x", time(), idCounter % 65536)
 end
 
+-- True when two values hold the same data (tables compared key by key).
+function ns.DeepEqual(a, b)
+	if a == b then
+		return true
+	end
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return false
+	end
+	for k, v in pairs(a) do
+		if not ns.DeepEqual(v, b[k]) then
+			return false
+		end
+	end
+	for k in pairs(b) do
+		if a[k] == nil then
+			return false
+		end
+	end
+	return true
+end
+
 function ns.DeepCopy(value)
 	if type(value) ~= "table" then
 		return value

@@ -358,15 +358,23 @@ local Refresh
 
 -- Marks the visible tab as changed. Without rebuild, only the save state is
 -- updated (used while typing in a name field so it keeps focus).
+-- A tab counts as changed only while its draft differs from what is saved,
+-- so undoing an edit by hand clears the unsaved state again.
+local function RecheckDirty()
+	local d = EnsureDraft()
+	dirtyTabs[TAB_RULES] = not ns.DeepEqual(d.rules, ns:GetRules())
+	dirtyTabs[TAB_ACTIONS] = not ns.DeepEqual(d.actions, ns:GetActions())
+end
+
 local function MarkDirty()
-	dirtyTabs[currentTab] = true
+	RecheckDirty()
 	lastSaveMessage = nil
 	wipe(simplified)
 	UpdateSaveState()
 end
 
 local function Changed()
-	dirtyTabs[currentTab] = true
+	RecheckDirty()
 	lastSaveMessage = nil
 	wipe(simplified)
 	UpdateSaveState()
