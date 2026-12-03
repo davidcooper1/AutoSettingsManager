@@ -293,13 +293,10 @@ function Rules.EvaluateAll(rules, ctx, labels)
 				if Rules.Conflicts(f.cond, c) then
 					status = {
 						state = "skip",
-						-- e.g. "Account Rule 2 already matched because Class is Mage,
-						-- so Class is Priest can't be true. This rule can't match,
-						-- so it isn't checked."
+						-- e.g. "Account Rule 2 matched on Class is Mage, so this rule can't match."
 						reason = (labels and labels[f.ruleIndex] or ("Rule " .. f.ruleIndex))
-							.. " already matched because " .. Rules.ConditionText(f.cond)
-							.. ", so " .. Rules.ConditionText(c) .. " can't be true."
-							.. " This rule can't match, so it isn't checked.",
+							.. " matched on " .. Rules.ConditionText(f.cond)
+							.. ", so this rule can't match.",
 					}
 					break
 				end
