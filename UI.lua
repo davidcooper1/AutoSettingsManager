@@ -924,8 +924,8 @@ panel:SetScript("OnShow", function()
 end)
 
 -- Shown when Settings closes with unsaved rule edits. Each button has its own
--- handler (selectCallbackByIndex), so nothing is discarded unless the player
--- picks Discard.
+-- handler (selectCallbackByIndex). Escape closes the dialog and discards, the
+-- same as the Discard button.
 StaticPopupDialogs.AUTOSETTINGSMANAGER_UNSAVED = {
 	text = "You have unsaved changes to your " .. ns.TITLE .. " rules.",
 	button1 = SAVE or "Save",
@@ -942,9 +942,12 @@ StaticPopupDialogs.AUTOSETTINGSMANAGER_UNSAVED = {
 		-- Back to the rules page; the unsaved draft is still there.
 		ns:OpenSettings()
 	end,
+	OnEscape = function()
+		Discard()
+	end,
 	timeout = 0,
 	whileDead = true,
-	hideOnEscape = false,
+	hideOnEscape = true,
 	showAlert = true,
 	preferredIndex = 3,
 }

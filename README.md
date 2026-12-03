@@ -15,7 +15,7 @@ Open **Options → AddOns → Auto Settings Manager**, or type `/asm`.
   - **Switch Addon Profile** picks any addon that registers its settings with AceDB-3.0, and one of its profiles.
   - **Enable Addon** / **Disable Addon** turns an installed addon on or off for the current character, like the game's AddOn list. This takes effect after a UI reload, so after applying it the addon offers to reload for you.
 - **Run Now** applies a rule's actions immediately, without checking its conditions.
-- **Save** stores your rules. Edits aren't stored or acted on until you press it, so nothing runs while you're still building rules. If you close the Settings window with unsaved changes you can save them, discard them, or keep editing.
+- **Save** stores your rules. Edits aren't stored or acted on until you press it, so nothing runs while you're still building rules. If you close the Settings window with unsaved changes you can save them, discard them, or keep editing (Escape discards).
 - When you save, a group inside a group with the same AND/OR is merged into its parent (`A AND (B AND C)` becomes `A AND B AND C`). Rules that were simplified are marked on the page.
 
 Rules are checked top to bottom, and every rule that matches runs. A rule is skipped when one of its required conditions conflicts with a condition that was already true in an earlier rule that ran (for example, `Class is Priest` rules out `Specialization is Rogue - Assassination`). When two matching rules change the same thing, the later rule wins.
