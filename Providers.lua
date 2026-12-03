@@ -263,8 +263,14 @@ function EditModeProvider:GetActiveLayoutName()
 	if not self:IsAvailable() then
 		return nil
 	end
-	local info = C_EditMode.GetLayouts()
-	local active = info and info.activeLayout
+	local active
+	if EditModeManagerFrame and EditModeManagerFrame.layoutInfo then
+		active = EditModeManagerFrame.layoutInfo.activeLayout
+	end
+	if not active then
+		local info = C_EditMode.GetLayouts()
+		active = info and info.activeLayout
+	end
 	for _, l in ipairs(self:GetLayouts()) do
 		if l.index == active then
 			return l.name

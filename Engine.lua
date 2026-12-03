@@ -73,9 +73,6 @@ local function PlanSignature(plan)
 	for _, c in ipairs(plan.changes) do
 		table.insert(parts, c.label .. "=" .. tostring(c.to))
 	end
-	for _, p in ipairs(plan.problems) do
-		table.insert(parts, "!" .. p.text)
-	end
 	return table.concat(parts, ";")
 end
 
@@ -88,13 +85,6 @@ local function DescribePlan(plan, intro)
 			table.insert(lines, BULLET .. "|cffffd100" .. c.label .. ":|r " .. from .. "|cffffffff" .. c.to .. "|r")
 		end
 	end
-	if #plan.problems > 0 then
-		table.insert(lines, "")
-		table.insert(lines, "|cffff4040These actions can't be applied:|r")
-		for _, p in ipairs(plan.problems) do
-			table.insert(lines, BULLET .. "|cffff4040" .. p.text .. "|r")
-		end
-	end
 	return table.concat(lines, "\n")
 end
 
@@ -103,23 +93,26 @@ end
 -- ---------------------------------------------------------------------------
 local pendingAfterCombat
 
+-- Applies the plan's changes. Each one is re-checked first, so anything that
+-- has already become true (or can no longer be applied) is skipped, and chat
+-- only reports the changes that were actually made.
 function ns:ApplyPlan(plan)
 	if InCombatLockdown() then
 		pendingAfterCombat = plan
-		ns:Print("In combat; changes will be applied when combat ends.")
 		return
 	end
 	for _, c in ipairs(plan.changes) do
-		local ok
-		if c.action.kind == "editmode" then
-			ok = ns.EditMode:Apply(c.action)
-		else
-			ok = ns.AceDB:Apply(c.action)
-		end
-		if ok then
-			ns:Print(c.label .. " set to " .. c.to .. ".")
-		else
-			ns:Print("|cffff4040Couldn't apply " .. c.label .. ".|r")
+		local action = c.action
+		if not Rules.ActionProblem(action) and CurrentValue(action) ~= DesiredValue(action) then
+			local ok
+			if action.kind == "editmode" then
+				ok = ns.EditMode:Apply(action)
+			else
+				ok = ns.AceDB:Apply(action)
+			end
+			if ok then
+				ns:Print(c.label .. " set to " .. c.to .. ".")
+			end
 		end
 	end
 	ns:Fire("StateChanged")
@@ -163,12 +156,9 @@ function ns:Evaluate(reason)
 	end
 	lastPromptKey = key
 
+	-- Only prompt for changes that would actually do something. Actions that
+	-- can't be applied are flagged on the settings page, not here.
 	if #plan.changes == 0 then
-		if #plan.problems > 0 then
-			ns:Print(DescribePlan(plan, "Matching rules have actions that can't be applied:"))
-		elseif reason == "manual" then
-			ns:Print("Everything already matches your rules.")
-		end
 		return
 	end
 
@@ -187,16 +177,9 @@ function ns:RunRule(rule)
 		table.insert(sources, { action = action })
 	end
 	local plan = ns:BuildPlan(sources)
-	for _, p in ipairs(plan.problems) do
-		ns:Print("|cffff4040" .. p.text .. "|r")
+	if #plan.changes > 0 then
+		ns:ApplyPlan(plan)
 	end
-	if #plan.changes == 0 then
-		if #plan.problems == 0 then
-			ns:Print("Nothing to change; this rule's settings are already active.")
-		end
-		return
-	end
-	ns:ApplyPlan(plan)
 end
 
 -- ---------------------------------------------------------------------------
