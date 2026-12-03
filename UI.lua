@@ -1238,10 +1238,19 @@ ns:RegisterCallback("DatabaseReady", function()
 	Settings.RegisterAddOnCategory(category)
 	ns.category = category
 	if SettingsPanel then
+		-- Closing Settings hides the panel and then reopens the game menu,
+		-- which first dismisses any open popup as if Escape were pressed
+		-- (our Escape means Discard). Show the prompt on the next frame,
+		-- after that has happened.
 		SettingsPanel:HookScript("OnHide", function()
-			if IsDirty() then
-				StaticPopup_Show("AUTOSETTINGSMANAGER_UNSAVED")
+			if not IsDirty() then
+				return
 			end
+			C_Timer.After(0, function()
+				if IsDirty() and not SettingsPanel:IsShown() then
+					StaticPopup_Show("AUTOSETTINGSMANAGER_UNSAVED")
+				end
+			end)
 		end)
 	end
 end)
