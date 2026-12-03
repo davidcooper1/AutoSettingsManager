@@ -135,6 +135,8 @@ SlashCmdList.AUTOSETTINGSMANAGER = function(msg)
 	msg = strtrim(msg or ""):lower()
 	if msg == "check" or msg == "run" then
 		ns:Evaluate("manual")
+	elseif msg == "minimap" then
+		ns:ToggleMinimapButton()
 	else
 		ns:OpenSettings()
 	end

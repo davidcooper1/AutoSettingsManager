@@ -14,3 +14,4 @@ Providers.lua
 Rules.lua
 Engine.lua
 UI.lua
+Minimap.lua

@@ -6,7 +6,7 @@ Works on **Retail** and **Forever** (the `_Camelot.toc` flavor).
 
 ## Using it
 
-Open **Options → AddOns → Auto Settings Manager**, or type `/asm`. The page has two tabs, **Rules** and **Actions**; **Save** at the top saves both.
+Open **Options → AddOns → Auto Settings Manager**, type `/asm`, or click the gear button on the minimap (drag it to move it). The page has two tabs, **Rules** and **Actions**; **Save** at the top saves both.
 
 - **New Rule** adds a rule. Each rule starts with **If**: choose a condition type, then a comparison and a value.
 - **+ AND** / **+ OR** next to a condition turns it into a group with another condition. Inside an AND group a condition only offers **+ OR** (and the other way round), which starts a nested group. When a group is down to one condition it turns back into a plain condition.
@@ -27,7 +27,7 @@ Rules are checked top to bottom, and every rule that matches runs. A rule is ski
 
 When rules match and something would change, the addon shows a dialog listing the changes and waits for you to choose **Apply** or **Not Now**. It won't ask again about the same situation until something changes. Nothing is changed during combat; changes wait until combat ends.
 
-`/asm check` re-checks your rules straight away.
+`/asm check` re-checks your rules straight away. `/asm minimap` hides or shows the minimap button.
 
 ## Addon profiles
 
