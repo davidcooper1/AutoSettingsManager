@@ -225,7 +225,25 @@ local upPool = NewPool(function() return MakeArrow("Up") end)
 local downPool = NewPool(function() return MakeArrow("Down") end)
 
 local dropdownPool = NewPool(function()
-	return CreateFrame("DropdownButton", nil, content, DROPDOWN_TEMPLATE)
+	local dd = CreateFrame("DropdownButton", nil, content, DROPDOWN_TEMPLATE)
+	-- The searchable dropdown closes and reopens its menu on every keystroke.
+	-- Skip the open/close sounds for those reopens only; the events still fire,
+	-- and a normal open or close sounds as usual.
+	function dd:OnMenuOpened(menu)
+		if self.asmReopening then
+			self:TriggerEvent(DropdownButtonMixin.Event.OnMenuOpen, self)
+		else
+			DropdownButtonMixin.OnMenuOpened(self, menu)
+		end
+	end
+	function dd:OnMenuClosed(menu, closeReason)
+		if self.asmReopening then
+			self:TriggerEvent(DropdownButtonMixin.Event.OnMenuClose, self, menu, closeReason)
+		else
+			DropdownButtonMixin.OnMenuClosed(self, menu, closeReason)
+		end
+	end
+	return dd
 end)
 
 local allPools = { bgPool, headerBgPool, textPool, linePool, buttonPool, closePool, upPool, downPool, dropdownPool }
