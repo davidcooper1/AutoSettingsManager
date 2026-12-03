@@ -113,20 +113,47 @@ rulesTab:SetPoint("TOPLEFT", 6, -54)
 local actionsTab = MakeTab("Actions")
 actionsTab:SetPoint("TOPLEFT", rulesTab, "TOPRIGHT", 5, 0)
 
+-- The tab body: a bordered inset the tabs sit on, the same way the Settings
+-- window's Game / AddOns tabs sit on its inner frame.
+local body
+do
+	local ok, frame = pcall(CreateFrame, "Frame", nil, panel, "InsetFrameTemplate")
+	if ok and frame then
+		body = frame
+	else
+		body = CreateFrame("Frame", nil, panel, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		if body.SetBackdrop then
+			body:SetBackdrop({
+				bgFile = "Interface\\FrameGeneral\\UI-Background-Marble",
+				edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+				tile = true, tileSize = 256, edgeSize = 12,
+				insets = { left = 3, right = 3, top = 3, bottom = 3 },
+			})
+			body:SetBackdropBorderColor(0.6, 0.6, 0.6)
+		end
+	end
+end
+body:SetPoint("TOPLEFT", rulesTab, "BOTTOMLEFT", -6, 0)
+body:SetPoint("RIGHT", panel, "RIGHT", -4, 0)
+body:SetPoint("BOTTOM", panel, "BOTTOM", 0, 2)
+-- Keep the tabs above the body's top border so the selected tab joins it.
+rulesTab:SetFrameLevel(body:GetFrameLevel() + 3)
+actionsTab:SetFrameLevel(body:GetFrameLevel() + 3)
+
 -- Each tab has its own description and "New" button above the shared list.
-local tabInfo = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-tabInfo:SetPoint("TOPLEFT", 7, -104)
-tabInfo:SetPoint("RIGHT", -160, 0)
+local tabInfo = body:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+tabInfo:SetPoint("TOPLEFT", body, "TOPLEFT", 12, -16)
+tabInfo:SetPoint("RIGHT", body, "RIGHT", -150, 0)
 tabInfo:SetJustifyH("LEFT")
 
 local newRuleButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 newRuleButton:SetSize(110, 22)
-newRuleButton:SetPoint("TOPRIGHT", -36, -99)
+newRuleButton:SetPoint("TOPRIGHT", body, "TOPRIGHT", -12, -11)
 newRuleButton:SetText("New Rule")
 
 local newActionButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 newActionButton:SetSize(110, 22)
-newActionButton:SetPoint("TOPRIGHT", -36, -99)
+newActionButton:SetPoint("TOPRIGHT", body, "TOPRIGHT", -12, -11)
 newActionButton:SetText("New Action")
 
 local TAB_TEXT = {
@@ -188,8 +215,8 @@ local function UpdateSaveState()
 end
 
 local scroll = CreateFrame("ScrollFrame", nil, panel, SCROLL_TEMPLATE)
-scroll:SetPoint("TOPLEFT", 0, -130)
-scroll:SetPoint("BOTTOMRIGHT", -26, 4)
+scroll:SetPoint("TOPLEFT", body, "TOPLEFT", 6, -42)
+scroll:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -30, 6)
 
 local content = CreateFrame("Frame", nil, scroll)
 content:SetSize(1, 1)
