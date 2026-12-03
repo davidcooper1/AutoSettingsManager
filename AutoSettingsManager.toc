@@ -4,6 +4,7 @@
 ## Author: David Cooper
 ## Version: 1.0.0
 ## SavedVariables: AutoSettingsManagerDB
+## SavedVariablesPerCharacter: AutoSettingsManagerCharDB
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## AddonCompartmentFunc: AutoSettingsManager_OnAddonCompartmentClick
 ## Category: Interface Enhancements

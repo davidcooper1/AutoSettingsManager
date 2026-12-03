@@ -6,7 +6,12 @@ Works on **Retail** and **Forever** (the `_Camelot.toc` flavor).
 
 ## Using it
 
-Open **Options → AddOns → Auto Settings Manager**, type `/asm`, or click the gear button on the minimap (drag it to move it). The page has two tabs, **Rules** and **Actions**; **Save** at the top saves both.
+Open **Options → AddOns → Auto Settings Manager**, type `/asm`, or click the gear button on the minimap (drag it to move it). The page has three tabs, **Account Rules**, **Character Rules** and **Actions**; **Save** at the top saves all of them.
+
+- **Account Rules** apply to every character on your account.
+- **Character Rules** apply only to the character you're logged in on; each character has its own list.
+- Both rule tabs work the same way. Account rules run first, then character rules, so a character rule wins when both change the same setting.
+
 
 - **New Rule** adds a rule. Each rule starts with **If**: choose a condition type, then a comparison and a value.
 - **+ AND** / **+ OR** next to a condition turns it into a group with another condition. Inside an AND group a condition only offers **+ OR** (and the other way round), which starts a nested group. When a group is down to one condition it turns back into a plain condition.
@@ -21,9 +26,9 @@ Open **Options → AddOns → Auto Settings Manager**, type `/asm`, or click the
 
 ### Actions tab
 
-**New Action** adds a named action made of steps, set up like a rule's Then block (every action type except Run Action). Use it from any rule with **Run Action**; when the rule runs, the action's steps are applied in order. If you delete an action that rules use, those rules are flagged.
+**New Action** adds a named action made of steps, set up like a rule's Then block (every action type except Run Action). Use it from any rule with **Run Action**; when the rule runs, the action's steps are applied in order. Actions are shared by every character. If you delete an action that rules use, those rules are flagged; the usage count only includes the account rules and the current character's rules.
 
-Rules are checked top to bottom, and every rule that matches runs. A rule is skipped when one of its required conditions conflicts with a condition that was already true in an earlier rule that ran (for example, `Class is Priest` rules out `Specialization is Rogue - Assassination`). When two matching rules change the same thing, the later rule wins.
+Rules are checked top to bottom (account rules, then character rules), and every rule that matches runs. A rule is skipped when one of its required conditions conflicts with a condition that was already true in an earlier rule that ran (for example, `Class is Priest` rules out `Specialization is Rogue - Assassination`). When two matching rules change the same thing, the later rule wins.
 
 When rules match and something would change, the addon shows a dialog listing the changes and waits for you to choose **Apply** or **Not Now**. It won't ask again about the same situation until something changes. Nothing is changed during combat; changes wait until combat ends.
 

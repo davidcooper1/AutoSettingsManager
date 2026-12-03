@@ -118,11 +118,42 @@ ns:On("ADDON_LOADED", function(_, name)
 	end
 	AutoSettingsManagerDB = MigrateDB(AutoSettingsManagerDB or {})
 	ns.db = AutoSettingsManagerDB
+	-- Character rules are saved per character; account rules and actions
+	-- are shared by every character.
+	AutoSettingsManagerCharDB = AutoSettingsManagerCharDB or {}
+	AutoSettingsManagerCharDB.rules = AutoSettingsManagerCharDB.rules or {}
+	ns.charDB = AutoSettingsManagerCharDB
 	ns:Fire("DatabaseReady")
 end)
 
+-- Account-wide rules (every character).
 function ns:GetRules()
 	return ns.db and ns.db.rules or {}
+end
+
+-- This character's own rules.
+function ns:GetCharacterRules()
+	return ns.charDB and ns.charDB.rules or {}
+end
+
+-- Every rule in the order they run: account rules first, then this
+-- character's rules, so a character rule wins when both change the same
+-- setting. Also returns a name for each ("Account Rule 2").
+function ns.CombineRules(accountRules, characterRules)
+	local all, labels = {}, {}
+	for i, rule in ipairs(accountRules) do
+		table.insert(all, rule)
+		table.insert(labels, "Account Rule " .. i)
+	end
+	for i, rule in ipairs(characterRules) do
+		table.insert(all, rule)
+		table.insert(labels, "Character Rule " .. i)
+	end
+	return all, labels
+end
+
+function ns:GetAllRules()
+	return ns.CombineRules(ns:GetRules(), ns:GetCharacterRules())
 end
 
 function ns:GetActions()

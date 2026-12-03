@@ -282,7 +282,8 @@ end
 
 -- Evaluates every rule top to bottom.
 -- Returns statuses[i] = { state = "match"|"skip"|"nomatch"|"incomplete", reason }
-function Rules.EvaluateAll(rules, ctx)
+-- labels: optional names for the rules, used in conflict messages.
+function Rules.EvaluateAll(rules, ctx, labels)
 	local facts, statuses = {}, {}
 	for i, rule in ipairs(rules) do
 		local status
@@ -292,7 +293,7 @@ function Rules.EvaluateAll(rules, ctx)
 				if Rules.Conflicts(f.cond, c) then
 					status = {
 						state = "skip",
-						reason = Rules.ConditionText(c) .. " conflicts with " .. Rules.ConditionText(f.cond) .. " (Rule " .. f.ruleIndex .. ")",
+						reason = Rules.ConditionText(c) .. " conflicts with " .. Rules.ConditionText(f.cond) .. " (" .. (labels and labels[f.ruleIndex] or ("Rule " .. f.ruleIndex)) .. ")",
 					}
 					break
 				end

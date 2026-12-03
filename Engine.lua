@@ -60,12 +60,13 @@ function ns:BuildPlan(actionSources)
 end
 
 function ns:GetStatuses()
-	return Rules.EvaluateAll(ns:GetRules(), ns.GetContext())
+	local rules, labels = ns:GetAllRules()
+	return Rules.EvaluateAll(rules, ns.GetContext(), labels)
 end
 
 function ns:PlanForMatches(statuses)
 	local sources = {}
-	for i, rule in ipairs(ns:GetRules()) do
+	for i, rule in ipairs((ns:GetAllRules())) do
 		if statuses[i].state == "match" then
 			Rules.Expand(rule.actions, ns:GetActions(), i, sources)
 		end
@@ -204,7 +205,8 @@ function ns:Evaluate(reason)
 		return
 	end
 	local ctx = ns.GetContext()
-	local statuses = Rules.EvaluateAll(ns:GetRules(), ctx)
+	local rules, labels = ns:GetAllRules()
+	local statuses = Rules.EvaluateAll(rules, ctx, labels)
 	local plan = ns:PlanForMatches(statuses)
 	ns:Fire("StatusChanged")
 
@@ -280,11 +282,12 @@ ns:On("PLAYER_REGEN_ENABLED", function()
 	end
 end)
 
--- Called by the Save button with both tabs. Rules being edited are never
+-- Called by the Save button with every tab. Rules being edited are never
 -- evaluated; only saved rules are, so nothing runs while the player is still
 -- building them.
-function ns:SaveAll(rules, actions)
+function ns:SaveAll(rules, characterRules, actions)
 	ns.db.rules = rules
+	ns.charDB.rules = characterRules
 	ns.db.actions = actions
 	lastPromptKey = nil
 	ns:Fire("StatusChanged")

@@ -96,8 +96,14 @@ divider:SetPoint("RIGHT", -20, 0)
 -- Tabs: the same MinimalTabTemplate and radio button group the Settings
 -- window uses for its own Game / AddOns tabs.
 -- ---------------------------------------------------------------------------
-local TAB_RULES, TAB_ACTIONS = 1, 2
-local currentTab = TAB_RULES
+-- Account Rules and Character Rules are the same page drawn from different
+-- lists; Actions is its own page.
+local TAB_ACCOUNT, TAB_CHARACTER, TAB_ACTIONS = 1, 2, 3
+local currentTab = TAB_ACCOUNT
+
+local function IsRulesTab(tab)
+	return tab == TAB_ACCOUNT or tab == TAB_CHARACTER
+end
 
 local function MakeTab(text)
 	local tab = CreateFrame("Button", nil, panel, "MinimalTabTemplate")
@@ -108,10 +114,13 @@ local function MakeTab(text)
 	return tab
 end
 
-local rulesTab = MakeTab("Rules")
-rulesTab:SetPoint("TOPLEFT", 6, -54)
+local accountTab = MakeTab("Account Rules")
+accountTab:SetPoint("TOPLEFT", 6, -54)
+local characterTab = MakeTab("Character Rules")
+characterTab:SetPoint("TOPLEFT", accountTab, "TOPRIGHT", 5, 0)
 local actionsTab = MakeTab("Actions")
-actionsTab:SetPoint("TOPLEFT", rulesTab, "TOPRIGHT", 5, 0)
+actionsTab:SetPoint("TOPLEFT", characterTab, "TOPRIGHT", 5, 0)
+local tabs = { accountTab, characterTab, actionsTab }
 
 -- The tab body: a bordered inset the tabs sit on, the same way the Settings
 -- window's Game / AddOns tabs sit on its inner frame.
@@ -133,12 +142,9 @@ do
 		end
 	end
 end
-body:SetPoint("TOPLEFT", rulesTab, "BOTTOMLEFT", -6, 0)
+body:SetPoint("TOPLEFT", accountTab, "BOTTOMLEFT", -6, 0)
 body:SetPoint("RIGHT", panel, "RIGHT", -4, 0)
 body:SetPoint("BOTTOM", panel, "BOTTOM", 0, 2)
--- Keep the tabs above the body's top border so the selected tab joins it.
-rulesTab:SetFrameLevel(body:GetFrameLevel() + 3)
-actionsTab:SetFrameLevel(body:GetFrameLevel() + 3)
 
 -- Each tab has its own description and "New" button above the shared list.
 local tabInfo = body:CreateFontString(nil, "ARTWORK", "GameFontNormal")
@@ -156,10 +162,17 @@ newActionButton:SetSize(110, 22)
 newActionButton:SetPoint("TOPRIGHT", body, "TOPRIGHT", -12, -11)
 newActionButton:SetText("New Action")
 
+local RULES_ORDER = "Account rules run first, then character rules, so a character rule wins when both change the same setting."
 local TAB_TEXT = {
-	[TAB_RULES] = {
-		info = "Every rule that matches runs its actions, top to bottom.",
-		empty = "You haven't created any rules yet.\n\nClick |cffffd100New Rule|r to add one.",
+	[TAB_ACCOUNT] = {
+		info = "These rules apply to every character on this account.",
+		tooltip = RULES_ORDER,
+		empty = "You haven't created any account rules yet.\n\nClick |cffffd100New Rule|r to add one.",
+	},
+	[TAB_CHARACTER] = {
+		-- info is filled in with the character's name (see Refresh).
+		tooltip = RULES_ORDER,
+		empty = "You haven't created any rules for this character yet.\n\nClick |cffffd100New Rule|r to add one.",
 	},
 	[TAB_ACTIONS] = {
 		info = "Name a set of changes once, then use it in any rule with Run Action.",
@@ -167,24 +180,47 @@ local TAB_TEXT = {
 	},
 }
 
+-- Keep the tabs above the body's top border so the selected tab joins it.
+for index, tab in ipairs(tabs) do
+	tab:SetFrameLevel(body:GetFrameLevel() + 3)
+	-- The rules tabs explain the order the two lists run in.
+	tab:HookScript("OnEnter", function(self)
+		local tooltip = TAB_TEXT[index].tooltip
+		if tooltip then
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:SetText(self.baseText)
+			GameTooltip:AddLine(tooltip, 1, 1, 1, true)
+			GameTooltip:Show()
+		end
+	end)
+	tab:HookScript("OnLeave", function()
+		GameTooltip:Hide()
+	end)
+end
+
 -- ---------------------------------------------------------------------------
 -- Draft: the page edits a copy of the saved rules and actions. Nothing is
--- stored or evaluated until Save is pressed; Save saves both tabs.
+-- stored or evaluated until Save is pressed; Save saves every tab.
 -- ---------------------------------------------------------------------------
 local draft = nil
-local dirtyTabs = { [TAB_RULES] = false, [TAB_ACTIONS] = false }
+local dirtyTabs = { [TAB_ACCOUNT] = false, [TAB_CHARACTER] = false, [TAB_ACTIONS] = false }
 local simplified = {}   -- rule id -> groups merged by the last Save
 local lastSaveMessage
 
 local function EnsureDraft()
 	if not draft then
-		draft = { rules = ns.DeepCopy(ns:GetRules()), actions = ns.DeepCopy(ns:GetActions()) }
+		draft = {
+			[TAB_ACCOUNT] = ns.DeepCopy(ns:GetRules()),
+			[TAB_CHARACTER] = ns.DeepCopy(ns:GetCharacterRules()),
+			actions = ns.DeepCopy(ns:GetActions()),
+		}
 	end
 	return draft
 end
 
-local function Draft()
-	return EnsureDraft().rules
+-- The rule list being edited on a rules tab (the visible one by default).
+local function Draft(tab)
+	return EnsureDraft()[tab or currentTab]
 end
 
 local function DraftActions()
@@ -192,7 +228,7 @@ local function DraftActions()
 end
 
 local function IsDirty()
-	return dirtyTabs[TAB_RULES] or dirtyTabs[TAB_ACTIONS]
+	return dirtyTabs[TAB_ACCOUNT] or dirtyTabs[TAB_CHARACTER] or dirtyTabs[TAB_ACTIONS]
 end
 
 local function UpdateSaveState()
@@ -204,7 +240,7 @@ local function UpdateSaveState()
 		saveStatus:SetText(lastSaveMessage or "")
 	end
 	-- A tab with unsaved edits gets an orange marker.
-	for index, tab in ipairs({ rulesTab, actionsTab }) do
+	for index, tab in ipairs(tabs) do
 		local text = tab.baseText
 		if dirtyTabs[index] then
 			text = text .. " |cffff8000*|r"
@@ -371,7 +407,8 @@ local Refresh
 -- so undoing an edit by hand clears the unsaved state again.
 local function RecheckDirty()
 	local d = EnsureDraft()
-	dirtyTabs[TAB_RULES] = not ns.DeepEqual(d.rules, ns:GetRules())
+	dirtyTabs[TAB_ACCOUNT] = not ns.DeepEqual(d[TAB_ACCOUNT], ns:GetRules())
+	dirtyTabs[TAB_CHARACTER] = not ns.DeepEqual(d[TAB_CHARACTER], ns:GetCharacterRules())
 	dirtyTabs[TAB_ACTIONS] = not ns.DeepEqual(d.actions, ns:GetActions())
 end
 
@@ -943,13 +980,13 @@ end
 -- Rules
 -- ---------------------------------------------------------------------------
 StaticPopupDialogs.AUTOSETTINGSMANAGER_DELETE_RULE = {
-	text = "Delete Rule %s?",
+	text = "Delete %s?",
 	button1 = DELETE or "Delete",
 	button2 = CANCEL or "Cancel",
-	OnAccept = function(_, rule)
-		local rules = Draft()
+	OnAccept = function(_, data)
+		local rules = data.list
 		for i, r in ipairs(rules) do
-			if r == rule then
+			if r == data.rule then
 				table.remove(rules, i)
 				break
 			end
@@ -963,9 +1000,11 @@ StaticPopupDialogs.AUTOSETTINGSMANAGER_DELETE_RULE = {
 	preferredIndex = 3,
 }
 
-local function DrawRule(rule, index, statuses, y, width)
-	local rules = Draft()
-	local status = statuses[index] or { state = "incomplete" }
+-- rules: the list the rule is in (account or character); status: its entry
+-- from Rules.EvaluateAll over both lists; label: its full name for dialogs.
+local function DrawRule(rules, index, status, label, y, width)
+	local rule = rules[index]
+	status = status or { state = "incomplete" }
 	local cardTop = y
 	local stateInfo = STATUS_TEXT[status.state]
 
@@ -974,7 +1013,7 @@ local function DrawRule(rule, index, statuses, y, width)
 	local statusText = Text(PAD + ruleTitle:GetStringWidth() + 12, y - 12, "|c" .. stateInfo[2] .. stateInfo[1] .. "|r", "GameFontHighlight")
 	local right = width - PAD
 	Close(right - 24, y - 5, function()
-		StaticPopup_Show("AUTOSETTINGSMANAGER_DELETE_RULE", index, nil, rule)
+		StaticPopup_Show("AUTOSETTINGSMANAGER_DELETE_RULE", label, nil, { list = rules, rule = rule })
 	end, "Delete rule")
 	Arrow(downPool, right - 50, y - 5, index < #rules, function()
 		rules[index], rules[index + 1] = rules[index + 1], rules[index]
@@ -1058,13 +1097,17 @@ StaticPopupDialogs.AUTOSETTINGSMANAGER_DELETE_ACTION = {
 	preferredIndex = 3,
 }
 
+-- Rules that run this action: account rules and this character's rules.
+-- (Other characters' rules aren't loaded, so they can't be counted.)
 local function UsageCount(prebuilt)
 	local count = 0
-	for _, rule in ipairs(Draft()) do
-		for _, action in ipairs(rule.actions) do
-			if action.kind == "runaction" and action.actionId == prebuilt.id then
-				count = count + 1
-				break
+	for _, tab in ipairs({ TAB_ACCOUNT, TAB_CHARACTER }) do
+		for _, rule in ipairs(Draft(tab)) do
+			for _, action in ipairs(rule.actions) do
+				if action.kind == "runaction" and action.actionId == prebuilt.id then
+					count = count + 1
+					break
+				end
 			end
 		end
 	end
@@ -1130,8 +1173,12 @@ function Refresh()
 	local width = math.max(scroll:GetWidth(), 300)
 	content:SetWidth(width)
 
-	local onRules = currentTab == TAB_RULES
-	tabInfo:SetText(TAB_TEXT[currentTab].info)
+	local onRules = IsRulesTab(currentTab)
+	local info = TAB_TEXT[currentTab].info
+	if currentTab == TAB_CHARACTER then
+		info = "These rules apply only to " .. (UnitName("player") or "this character") .. "."
+	end
+	tabInfo:SetText(info)
 	emptyText:SetText(TAB_TEXT[currentTab].empty)
 	newRuleButton:SetShown(onRules)
 	newActionButton:SetShown(not onRules)
@@ -1155,11 +1202,15 @@ function Refresh()
 	end
 
 	-- Statuses show how the rules on screen (saved or not) would match the
-	-- current character; that's display only and runs nothing.
-	local statuses = Rules.EvaluateAll(rules, ns.GetContext())
+	-- current character; that's display only and runs nothing. Both lists
+	-- are checked together, in the order they run, so a character rule can be
+	-- skipped because of an account rule.
+	local all, labels = ns.CombineRules(Draft(TAB_ACCOUNT), Draft(TAB_CHARACTER))
+	local statuses = Rules.EvaluateAll(all, ns.GetContext(), labels)
+	local offset = currentTab == TAB_CHARACTER and #Draft(TAB_ACCOUNT) or 0
 	local y = -4
-	for i, rule in ipairs(rules) do
-		y = DrawRule(rule, i, statuses, y, width)
+	for i in ipairs(rules) do
+		y = DrawRule(rules, i, statuses[offset + i], labels[offset + i], y, width)
 	end
 	content:SetHeight(-y + 8)
 end
@@ -1167,14 +1218,18 @@ ns.RefreshUI = Refresh
 
 local function Save()
 	wipe(simplified)
-	for _, rule in ipairs(Draft()) do
-		local n = Rules.Simplify(rule)
-		if n > 0 then
-			simplified[rule.id] = n
+	for _, tab in ipairs({ TAB_ACCOUNT, TAB_CHARACTER }) do
+		for _, rule in ipairs(Draft(tab)) do
+			local n = Rules.Simplify(rule)
+			if n > 0 then
+				simplified[rule.id] = n
+			end
 		end
 	end
-	ns:SaveAll(ns.DeepCopy(Draft()), ns.DeepCopy(DraftActions()))
-	dirtyTabs[TAB_RULES], dirtyTabs[TAB_ACTIONS] = false, false
+	ns:SaveAll(ns.DeepCopy(Draft(TAB_ACCOUNT)), ns.DeepCopy(Draft(TAB_CHARACTER)), ns.DeepCopy(DraftActions()))
+	for tab in pairs(dirtyTabs) do
+		dirtyTabs[tab] = false
+	end
 	lastSaveMessage = "|cff1eff00Saved.|r"
 	UpdateSaveState()
 	Refresh()
@@ -1182,7 +1237,9 @@ end
 
 local function Discard()
 	draft = nil
-	dirtyTabs[TAB_RULES], dirtyTabs[TAB_ACTIONS] = false, false
+	for tab in pairs(dirtyTabs) do
+		dirtyTabs[tab] = false
+	end
 	lastSaveMessage = nil
 	wipe(simplified)
 	UpdateSaveState()
@@ -1220,8 +1277,8 @@ newActionButton:SetScript("OnClick", function()
 end)
 
 local tabGroup = CreateRadioButtonGroup()
-tabGroup:AddButtons({ rulesTab, actionsTab })
-tabGroup:SelectAtIndex(TAB_RULES)
+tabGroup:AddButtons(tabs)
+tabGroup:SelectAtIndex(TAB_ACCOUNT)
 tabGroup:RegisterCallback(ButtonGroupBaseMixin.Event.Selected, function(_, _, index)
 	if index and index ~= currentTab then
 		currentTab = index
