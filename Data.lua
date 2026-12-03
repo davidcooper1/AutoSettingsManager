@@ -222,15 +222,28 @@ ns.AspectRatios = {
 	{ value = "32:9", label = "32:9 (Super ultrawide)", ratio = 32 / 9 },
 }
 
-ns.InstanceTypes = {
+-- WoW Forever is the "Camelot" project. Its Blizzard_ProjectConstants sets
+-- WOW_PROJECT_ID to WOW_PROJECT_CAMELOT (18); Forever's interface number is 16xxx.
+ns.IsForever = (WOW_PROJECT_CAMELOT ~= nil and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT)
+	or (math.floor((select(4, GetBuildInfo()) or 0) / 1000) == 16)
+
+-- notInForever: content that doesn't exist in WoW Forever.
+local allInstanceTypes = {
 	{ value = "none", label = "Open World" },
 	{ value = "party", label = "Dungeon" },
 	{ value = "raid", label = "Raid" },
-	{ value = "delve", label = "Delve" },
-	{ value = "scenario", label = "Scenario" },
+	{ value = "delve", label = "Delve", notInForever = true },
+	{ value = "scenario", label = "Scenario", notInForever = true },
 	{ value = "pvp", label = "Battleground" },
-	{ value = "arena", label = "Arena" },
+	{ value = "arena", label = "Arena", notInForever = true },
 }
+
+ns.InstanceTypes = {}
+for _, t in ipairs(allInstanceTypes) do
+	if not (ns.IsForever and t.notInForever) then
+		table.insert(ns.InstanceTypes, t)
+	end
+end
 
 ns.GroupTypes = {
 	{ value = "solo", label = "Solo" },
