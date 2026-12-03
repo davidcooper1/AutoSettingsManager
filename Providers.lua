@@ -139,7 +139,11 @@ function AceDBProvider:GetDatabases()
 		end
 		e.title = base
 	end
-	table.sort(list, function(a, b) return a.title:lower() < b.title:lower() end)
+	for _, a in ipairs(list) do
+		a.sortKey = a.title:lower()
+	end
+	table.sort(list, function(a, b) return a.sortKey < b.sortKey end)
+	addOnList = list
 	return list
 end
 
@@ -368,7 +372,14 @@ local function IconMarkup(name, size)
 end
 
 -- Every installed addon except this one, for the addon dropdown.
+-- The installed addons don't change while the game is running, so the list
+-- (titles and icons) is built once and reused.
+local addOnList
+
 function AddOnState:GetAddOns()
+	if addOnList then
+		return addOnList
+	end
 	local list = {}
 	for i = 1, GetNumAddOns() do
 		local name, title = GetAddOnInfo(i)
@@ -377,7 +388,11 @@ function AddOnState:GetAddOns()
 			table.insert(list, { name = name, title = title ~= "" and title or name, icon = IconMarkup(name, 16) })
 		end
 	end
-	table.sort(list, function(a, b) return a.title:lower() < b.title:lower() end)
+	for _, a in ipairs(list) do
+		a.sortKey = a.title:lower()
+	end
+	table.sort(list, function(a, b) return a.sortKey < b.sortKey end)
+	addOnList = list
 	return list
 end
 

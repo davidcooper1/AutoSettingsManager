@@ -319,6 +319,15 @@ local downPool = NewPool(function() return MakeArrow("Down") end)
 
 local dropdownPool = NewPool(function()
 	local dd = CreateFrame("DropdownButton", nil, content, DROPDOWN_TEMPLATE)
+	-- Menus are only built when they are opened. Building every dropdown's
+	-- menu on each page refresh (hundreds of rows for the addon lists) made
+	-- every edit stutter. The shown text is set directly instead (ShowText).
+	local open = dd.OpenMenu
+	function dd:OpenMenu()
+		self.asmOpening = true
+		open(self)
+		self.asmOpening = false
+	end
 	-- The searchable dropdown closes and reopens its menu on every keystroke.
 	-- Skip the open/close sounds for those reopens only; the events still fire,
 	-- and a normal open or close sounds as usual.
@@ -443,11 +452,38 @@ local function HLine(x, y, width)
 end
 
 -- options: list of { value, label, color }; selected: current value.
+-- True while the dropdown's menu is being opened (or is open). At other times
+-- the generator adds nothing, so refreshing the page stays cheap.
+local function Building(dd)
+	return dd.asmOpening or dd:IsMenuOpen()
+end
+
+-- The dropdown's text: the selected option's label, else the default text.
+local function ShowText(dd, options, selected, defaultText)
+	local text = defaultText or "Select..."
+	if selected ~= nil then
+		for _, opt in ipairs(options) do
+			if opt.value == selected then
+				text = opt.color and ns.Colorize(opt.label, opt.color) or opt.label
+				if opt.icon then
+					text = opt.icon .. " " .. text
+				end
+				break
+			end
+		end
+	end
+	dd:SetDefaultText(defaultText or "Select...")
+	dd:OverrideText(text)
+end
+
 local function Dropdown(x, y, width, options, selected, onSelect, defaultText)
 	local dd = Acquire(dropdownPool)
 	dd:SetWidth(width)
-	dd:SetDefaultText(defaultText or "Select...")
-	dd:SetupMenu(function(_, root)
+	ShowText(dd, options, selected, defaultText)
+	dd:SetupMenu(function(owner, root)
+		if not Building(owner) then
+			return
+		end
 		if #options > 20 and root.SetScrollMode then
 			root:SetScrollMode(20 * 20)
 		end
@@ -460,7 +496,6 @@ local function Dropdown(x, y, width, options, selected, onSelect, defaultText)
 		end
 	end)
 	Place(dd, x, y)
-	dd:GenerateMenu()
 	return dd
 end
 
@@ -483,8 +518,11 @@ end
 local function SearchDropdown(x, y, width, options, selected, onSelect, defaultText)
 	local dd = Acquire(dropdownPool)
 	dd:SetWidth(width)
-	dd:SetDefaultText(defaultText or "Select...")
+	ShowText(dd, options, selected, defaultText)
 	dd:SetupMenu(function(owner, root)
+		if not Building(owner) then
+			return
+		end
 		-- A fresh open starts with an empty search; reopening to filter keeps it.
 		if not owner.asmReopening then
 			owner.asmFilter = ""
