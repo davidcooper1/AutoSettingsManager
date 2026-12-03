@@ -326,6 +326,107 @@ local function Dropdown(x, y, width, options, selected, onSelect, defaultText)
 	return dd
 end
 
+-- A dropdown whose menu starts with the game's search box (SearchBoxTemplate,
+-- the same box used by the Settings and AddOn list searches). Typing filters
+-- the list; the open menu is regenerated in place, which the dropdown supports
+-- without closing it.
+local MIN_SEARCH_WIDTH = 220
+
+local function Matches(opt, filter)
+	if filter == "" then
+		return true
+	end
+	local text = (opt.label or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):lower()
+	return text:find(filter, 1, true) ~= nil
+		or (opt.search and opt.search:lower():find(filter, 1, true) ~= nil)
+end
+
+local function SearchDropdown(x, y, width, options, selected, onSelect, defaultText)
+	local dd = Acquire(dropdownPool)
+	dd:SetWidth(width)
+	dd:SetDefaultText(defaultText or "Select...")
+	dd:SetupMenu(function(owner, root)
+		-- A fresh open starts with an empty search; regenerating while open keeps it.
+		if not owner:IsMenuOpen() then
+			owner.asmFilter = ""
+		end
+		local filter = owner.asmFilter or ""
+		local lowered = filter:lower()
+		local menuWidth = math.max(width, MIN_SEARCH_WIDTH)
+		root:SetMinimumWidth(menuWidth)
+
+		local matches = {}
+		for _, opt in ipairs(options) do
+			if Matches(opt, lowered) then
+				table.insert(matches, opt)
+			end
+		end
+
+		local search = root:CreateTemplate("SearchBoxTemplate")
+		search:AddInitializer(function(box)
+			if not box.asmOriginal then
+				box.asmOriginal = {
+					OnTextChanged = box:GetScript("OnTextChanged"),
+					OnEscapePressed = box:GetScript("OnEscapePressed"),
+					OnEnterPressed = box:GetScript("OnEnterPressed"),
+				}
+			end
+			box:SetSize(menuWidth - 24, 20)
+			box:SetText(filter)
+			box:SetScript("OnTextChanged", function(self, userInput)
+				SearchBoxTemplate_OnTextChanged(self)
+				local text = self:GetText()
+				if text ~= (owner.asmFilter or "") then
+					owner.asmFilter = text
+					owner:GenerateMenu()
+				end
+			end)
+			box:SetScript("OnEscapePressed", function()
+				owner:CloseMenu()
+			end)
+			box:SetScript("OnEnterPressed", function()
+				-- Enter picks the first match.
+				local first = matches[1]
+				if first then
+					onSelect(first.value)
+					owner:CloseMenu()
+					Changed()
+				end
+			end)
+			-- Keep typing in the box after the menu is rebuilt.
+			C_Timer.After(0, function()
+				if box:IsVisible() then
+					box:SetFocus()
+					box:SetCursorPosition(#box:GetText())
+				end
+			end)
+		end)
+		search:AddResetter(function(box)
+			if box.asmOriginal then
+				box:SetScript("OnTextChanged", box.asmOriginal.OnTextChanged)
+				box:SetScript("OnEscapePressed", box.asmOriginal.OnEscapePressed)
+				box:SetScript("OnEnterPressed", box.asmOriginal.OnEnterPressed)
+			end
+			box:ClearFocus()
+		end)
+		root:CreateDivider()
+
+		if #matches == 0 then
+			root:CreateTitle("|cff9d9d9dNo matching addons|r")
+		end
+		for _, opt in ipairs(matches) do
+			local label = opt.color and ns.Colorize(opt.label, opt.color) or opt.label
+			root:CreateRadio(label, function(value) return value == selected end, function(value)
+				onSelect(value)
+				Changed()
+			end, opt.value)
+		end
+		root:SetScrollMode(20 * 20)
+	end)
+	Place(dd, x, y)
+	return dd
+end
+
 local function ColorFor(depth)
 	return RAIL_COLORS[(depth % #RAIL_COLORS) + 1]
 end
@@ -529,7 +630,7 @@ local function DrawActions(rule, x, y)
 			-- Enable / Disable: just the addon, no "to" value.
 			local options, found = {}, nil
 			for _, a in ipairs(ns.AddOnState:GetAddOns()) do
-				table.insert(options, { value = a.name, label = a.title })
+				table.insert(options, { value = a.name, label = a.title, search = a.name })
 				if a.name == action.addon then
 					found = a.name
 				end
@@ -538,7 +639,7 @@ local function DrawActions(rule, x, y)
 			if action.addon and not found then
 				missingText = "|cffff4040" .. (action.addonTitle or action.addon) .. "|r"
 			end
-			Dropdown(cx, y - 2, 200, options, found, function(name)
+			SearchDropdown(cx, y - 2, 200, options, found, function(name)
 				action.addon = name
 				action.addonTitle = ns.AddOnState:Title(name)
 			end, missingText or "Choose an addon...")
