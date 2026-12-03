@@ -92,22 +92,32 @@ local function ChangeLines(plan)
 	return table.concat(lines, "\n")
 end
 
--- The dialog's own text is centered, so the list of changes goes in a frame
--- passed as StaticPopup_Show's insertedFrame, which the dialog places under
--- its text. The heading stays centered; the list is left-aligned.
-local LIST_WIDTH = 290
+-- The dialog's own text is always centered, so the heading and the list of
+-- changes go in a left-aligned block passed as StaticPopup_Show's
+-- insertedFrame, which the dialog centers under its (empty) text. The dialog
+-- uses wideText (a 360px text area); the block is a little narrower than that
+-- so it keeps a margin inside the dialog's border.
+local CONTENT_WIDTH = 340
 local changeList = CreateFrame("Frame")
 changeList:Hide()
+
+changeList.heading = changeList:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+changeList.heading:SetPoint("TOPLEFT")
+changeList.heading:SetWidth(CONTENT_WIDTH)
+changeList.heading:SetJustifyH("LEFT")
+changeList.heading:SetText("|cffffd100" .. ns.TITLE .. "|r wants to make these changes:")
+
 changeList.text = changeList:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-changeList.text:SetPoint("TOPLEFT", 0, -6)
-changeList.text:SetWidth(LIST_WIDTH)
+changeList.text:SetPoint("TOPLEFT", changeList.heading, "BOTTOMLEFT", 0, -10)
+changeList.text:SetWidth(CONTENT_WIDTH)
 changeList.text:SetJustifyH("LEFT")
 changeList.text:SetJustifyV("TOP")
 changeList.text:SetSpacing(2)
 
 local function ChangeListFrame(plan)
 	changeList.text:SetText(ChangeLines(plan))
-	changeList:SetSize(LIST_WIDTH, changeList.text:GetStringHeight() + 12)
+	local height = changeList.heading:GetStringHeight() + 10 + changeList.text:GetStringHeight() + 6
+	changeList:SetSize(CONTENT_WIDTH, height)
 	return changeList
 end
 
@@ -167,6 +177,7 @@ StaticPopupDialogs.AUTOSETTINGSMANAGER_RELOAD = {
 
 StaticPopupDialogs[DIALOG] = {
 	text = "%s",
+	wideText = true,
 	button1 = "Apply",
 	button2 = "Not Now",
 	OnAccept = function(_, data)
@@ -214,7 +225,7 @@ function ns:Evaluate(reason)
 		return
 	end
 	StaticPopup_Hide(DIALOG)
-	StaticPopup_Show(DIALOG, "|cffffd100" .. ns.TITLE .. "|r wants to make these changes:", nil, plan, ChangeListFrame(plan))
+	StaticPopup_Show(DIALOG, "", nil, plan, ChangeListFrame(plan))
 end
 
 -- "Run Now" on a rule: apply its actions straight away, ignoring its conditions.
