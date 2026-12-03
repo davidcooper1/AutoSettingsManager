@@ -631,9 +631,7 @@ local function DrawRule(rule, index, statuses, y, width)
 	y = y - 34
 
 	if simplified[rule.id] then
-		local n = simplified[rule.id]
-		local note = Text(PAD, y - 4, "Simplified on save: merged " .. n .. (n == 1 and " group" or " groups")
-			.. " into the group above it with the same AND/OR. The rule works exactly as before.", "GameFontNormalSmall", width - PAD * 2)
+		local note = Text(PAD, y - 4, "Simplified on save. The rule works exactly as before.", "GameFontNormalSmall", width - PAD * 2)
 		note:SetWordWrap(true)
 		y = y - note:GetStringHeight() - 6
 	end
