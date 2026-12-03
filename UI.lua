@@ -1095,6 +1095,13 @@ local function DrawPrebuilt(prebuilt, y, width)
 		StaticPopup_Show("AUTOSETTINGSMANAGER_DELETE_ACTION", Rules.PrebuiltName(prebuilt),
 			used > 0 and "\nRules that run it will be flagged." or "", prebuilt)
 	end, "Delete action")
+	local run = Button(right - 130, y - 6, "Run Now", 100, function()
+		-- Same as a rule's Run Now: uses the steps as shown, saved or not.
+		ns:RunRule({ actions = prebuilt.steps }, DraftActions())
+		C_Timer.After(0.2, Refresh)
+	end)
+	run.asmTooltip = { "Run Now", "Apply this action's steps now." }
+	run:SetEnabled(#prebuilt.steps > 0)
 	y = y - 34 - 10
 
 	-- Steps: like a rule's Then block, without Run Action.
