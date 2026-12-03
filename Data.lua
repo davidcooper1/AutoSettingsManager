@@ -320,12 +320,17 @@ local function CurrentInstanceType()
 	if not inInstance then
 		return "none"
 	end
-	if C_PartyInfo and C_PartyInfo.IsDelveInProgress and C_PartyInfo.IsDelveInProgress() then
-		return "delve"
-	end
-	local difficultyID = select(3, GetInstanceInfo())
-	if difficultyID == 208 then
-		return "delve"
+	-- Delves run as scenarios. Only look for one inside a scenario: in Forever
+	-- the delve checks can report true inside dungeons, which made dungeons
+	-- match "Delve".
+	if instanceType == "scenario" then
+		if C_PartyInfo and C_PartyInfo.IsDelveInProgress and C_PartyInfo.IsDelveInProgress() then
+			return "delve"
+		end
+		local difficultyID = select(3, GetInstanceInfo())
+		if difficultyID == 208 then
+			return "delve"
+		end
 	end
 	return instanceType or "none"
 end
