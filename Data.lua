@@ -41,10 +41,26 @@ function ns.GetClasses()
 		return classCache
 	end
 	classCache = {}
-	for i = 1, GetNumClasses() do
-		local name, file, id = GetClassInfo(i)
-		if name and file then
-			table.insert(classCache, { value = file, label = name, classID = id, color = ns.ClassColorMarkup(file) })
+	-- Class IDs aren't contiguous (Druid is 11), and GetNumClasses() counts only
+	-- the classes this flavor has, so scan every ID rather than 1..count.
+	local byFile = {}
+	for id = 1, 64 do
+		local name, file, classID = GetClassInfo(id)
+		if name and file and not byFile[file] then
+			byFile[file] = { value = file, label = name, classID = classID or id, color = ns.ClassColorMarkup(file) }
+		end
+	end
+	-- CLASS_SORT_ORDER lists the playable classes for this game flavor (Forever
+	-- has nine); use it to leave out classes that exist in data but not in play.
+	if type(CLASS_SORT_ORDER) == "table" and #CLASS_SORT_ORDER > 0 then
+		for _, file in ipairs(CLASS_SORT_ORDER) do
+			if byFile[file] then
+				table.insert(classCache, byFile[file])
+			end
+		end
+	else
+		for _, class in pairs(byFile) do
+			table.insert(classCache, class)
 		end
 	end
 	table.sort(classCache, function(a, b) return a.label < b.label end)
