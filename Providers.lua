@@ -345,6 +345,28 @@ local function Exists(name)
 	return ok and found ~= nil
 end
 
+-- An addon's icon as text markup, the way the game's AddOn list shows it:
+-- the TOC's IconTexture, else its IconAtlas, else a question mark.
+local QUESTION_MARK = [[Interface\ICONS\INV_Misc_QuestionMark]]
+
+local function IconMarkup(name, size)
+	local texture = GetAddOnMetadata(name, "IconTexture")
+	local atlas = GetAddOnMetadata(name, "IconAtlas")
+	if not texture and not atlas then
+		texture = QUESTION_MARK
+	end
+	if texture then
+		if CreateSimpleTextureMarkup then
+			return CreateSimpleTextureMarkup(texture, size, size)
+		end
+		return string.format("|T%s:%d:%d|t", texture, size, size)
+	end
+	if CreateAtlasMarkup then
+		return CreateAtlasMarkup(atlas, size, size)
+	end
+	return string.format("|A:%s:%d:%d|a", atlas, size, size)
+end
+
 -- Every installed addon except this one, for the addon dropdown.
 function AddOnState:GetAddOns()
 	local list = {}
@@ -352,7 +374,7 @@ function AddOnState:GetAddOns()
 		local name, title = GetAddOnInfo(i)
 		if name and name ~= ADDON_NAME then
 			title = StripColor(title)
-			table.insert(list, { name = name, title = title ~= "" and title or name })
+			table.insert(list, { name = name, title = title ~= "" and title or name, icon = IconMarkup(name, 16) })
 		end
 	end
 	table.sort(list, function(a, b) return a.title:lower() < b.title:lower() end)

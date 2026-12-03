@@ -469,6 +469,9 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 		end
 		for _, opt in ipairs(matches) do
 			local label = opt.color and ns.Colorize(opt.label, opt.color) or opt.label
+			if opt.icon then
+				label = opt.icon .. " " .. label
+			end
 			root:CreateRadio(label, function(value) return value == selected end, function(value)
 				onSelect(value)
 				Changed()
@@ -683,7 +686,7 @@ local function DrawActions(rule, x, y)
 			-- Enable / Disable: just the addon, no "to" value.
 			local options, found = {}, nil
 			for _, a in ipairs(ns.AddOnState:GetAddOns()) do
-				table.insert(options, { value = a.name, label = a.title, search = a.name })
+				table.insert(options, { value = a.name, label = a.title, search = a.name, icon = a.icon })
 				if a.name == action.addon then
 					found = a.name
 				end
