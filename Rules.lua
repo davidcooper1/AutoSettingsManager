@@ -92,11 +92,39 @@ end
 
 -- The "+ AND" / "+ OR" buttons: a condition becomes a group with a new empty
 -- slot. Inside a group of the same logic we just add a sibling.
+-- Group nesting is limited to two levels: the top group can contain groups,
+-- but those child groups can't. depth is the condition's depth in the tree
+-- (0 = the rule's root, 1 = inside the top group, 2 = inside a child group).
+Rules.MAX_GROUP_DEPTH = 2
+
+function Rules.CanNestAt(depth)
+	return depth < Rules.MAX_GROUP_DEPTH
+end
+
+local function DepthOf(rule, target)
+	local depth = 0
+	local function walk(node, d)
+		if node == target then
+			depth = d
+			return true
+		end
+		if node.kind == "group" then
+			for _, child in ipairs(node.children) do
+				if walk(child, d + 1) then
+					return true
+				end
+			end
+		end
+	end
+	walk(rule.root, 0)
+	return depth
+end
+
 function Rules.Extend(rule, target, logic)
 	local parent, index = Rules.Locate(rule, target)
 	if parent and parent.logic == logic then
 		table.insert(parent.children, index + 1, Rules.Empty())
-	else
+	elseif Rules.CanNestAt(DepthOf(rule, target)) then
 		Rules.Replace(rule, target, Rules.Group(logic, { target, Rules.Empty() }))
 	end
 end

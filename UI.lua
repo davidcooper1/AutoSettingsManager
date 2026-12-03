@@ -359,8 +359,12 @@ local function DrawConditions(rule, x0, y, width)
 			end, valueText)
 			cx = cx + 176
 
-			local showAnd = not parent or parent.logic == "OR"
-			local showOr = not parent or parent.logic == "AND"
+			-- Groups nest two levels deep at most: the top group may hold groups,
+			-- but its child groups may not. Inside a group the + AND / + OR button
+			-- always starts a new subgroup, so child groups get none.
+			local canNest = Rules.CanNestAt(depth)
+			local showAnd = canNest and (not parent or parent.logic == "OR")
+			local showOr = canNest and (not parent or parent.logic == "AND")
 			if showAnd then
 				Button(cx, y - 4, "+ AND", 58, function()
 					Rules.Extend(rule, node, "AND")
