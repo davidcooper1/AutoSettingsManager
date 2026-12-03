@@ -12,7 +12,26 @@ local GetSpecInfoForClass = SpecAPI.GetSpecializationInfoForClassID or GetSpecia
 local GetNumSpecsForClass = SpecAPI.GetNumSpecializationsForClassID or GetNumSpecializationsForClassID
 local GetSpecInfoByID = SpecAPI.GetSpecializationInfoByID or GetSpecializationInfoByID
 
-ns.HasSpecs = (GetSpecializationIndex ~= nil and GetSpecInfoForClass ~= nil and GetNumSpecsForClass ~= nil)
+-- Spec info for the i-th spec of a class. Forever has no
+-- GetSpecializationInfoForClassID, but its C_SpecializationInfo.GetSpecializationInfo
+-- accepts a class ID as its seventh argument.
+local function SpecInfoForClass(classID, index)
+	if GetSpecInfoForClass then
+		local specID, name = GetSpecInfoForClass(classID, index)
+		if specID and name then
+			return specID, name
+		end
+	end
+	if SpecAPI.GetSpecializationInfo then
+		local ok, specID, name = pcall(SpecAPI.GetSpecializationInfo, index, false, false, nil, nil, nil, classID)
+		if ok and specID and specID ~= 0 and name then
+			return specID, name
+		end
+	end
+end
+
+ns.HasSpecs = (GetSpecializationIndex ~= nil and GetNumSpecsForClass ~= nil
+	and (GetSpecInfoForClass ~= nil or SpecAPI.GetSpecializationInfo ~= nil))
 
 local WHITE = "ffffffff"
 
@@ -35,25 +54,60 @@ ns.Colorize = Colorize
 -- ---------------------------------------------------------------------------
 -- Option lists
 -- ---------------------------------------------------------------------------
+ns.KnownClassIDs = {
+	WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5, DEATHKNIGHT = 6, SHAMAN = 7,
+	MAGE = 8, WARLOCK = 9, MONK = 10, DRUID = 11, DEMONHUNTER = 12, EVOKER = 13,
+}
+
 local classCache
 function ns.GetClasses()
 	if classCache then
 		return classCache
 	end
 	classCache = {}
-	-- Class IDs aren't contiguous (Druid is 11), and GetNumClasses() counts only
-	-- the classes this flavor has, so scan every ID rather than 1..count.
-	local byFile = {}
-	for id = 1, 64 do
+	-- Look classes up by class ID. Forever's global GetClassInfo indexes its own
+	-- shorter class list, so Druid (ID 11) can't be found through it there;
+	-- C_CreatureInfo.GetClassInfo takes the real class ID in both flavors.
+	local function Lookup(id)
+		if C_CreatureInfo and C_CreatureInfo.GetClassInfo then
+			local info = C_CreatureInfo.GetClassInfo(id)
+			if info and info.classFile then
+				return info.className, info.classFile, info.classID or id
+			end
+		end
 		local name, file, classID = GetClassInfo(id)
-		if name and file and not byFile[file] then
-			byFile[file] = { value = file, label = name, classID = classID or id, color = ns.ClassColorMarkup(file) }
+		if name and file and (classID == nil or classID == id) then
+			return name, file, id
 		end
 	end
+
+	local ids = {}
+	if SpecAPI.GetAllClassIDs then
+		ids = SpecAPI.GetAllClassIDs() or {}
+	end
+	if #ids == 0 then
+		for id = 1, 32 do
+			table.insert(ids, id)
+		end
+	end
+
+	local byFile = {}
+	for _, id in ipairs(ids) do
+		local name, file, classID = Lookup(id)
+		if name and file and not byFile[file] then
+			byFile[file] = { value = file, label = name, classID = classID, color = ns.ClassColorMarkup(file) }
+		end
+	end
+
 	-- CLASS_SORT_ORDER lists the playable classes for this game flavor (Forever
 	-- has nine); use it to leave out classes that exist in data but not in play.
 	if type(CLASS_SORT_ORDER) == "table" and #CLASS_SORT_ORDER > 0 then
 		for _, file in ipairs(CLASS_SORT_ORDER) do
+			if not byFile[file] and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[file] then
+				-- Last resort so a playable class is never missing from the list.
+				local id = ns.KnownClassIDs[file]
+				byFile[file] = { value = file, label = LOCALIZED_CLASS_NAMES_MALE[file], classID = id, color = ns.ClassColorMarkup(file) }
+			end
 			if byFile[file] then
 				table.insert(classCache, byFile[file])
 			end
@@ -85,9 +139,9 @@ function ns.GetSpecs()
 		return specCache
 	end
 	for _, class in ipairs(ns.GetClasses()) do
-		local count = GetNumSpecsForClass(class.classID) or 0
+		local count = class.classID and GetNumSpecsForClass(class.classID) or 0
 		for i = 1, count do
-			local specID, specName = GetSpecInfoForClass(class.classID, i)
+			local specID, specName = SpecInfoForClass(class.classID, i)
 			if specID and specName then
 				table.insert(specCache, {
 					value = specID,
@@ -108,7 +162,18 @@ function ns.GetSpecClassFile(specID)
 		end
 	end
 	if GetSpecInfoByID then
-		return select(6, GetSpecInfoByID(specID))
+		local file = select(6, GetSpecInfoByID(specID))
+		if file then
+			return file
+		end
+	end
+	if SpecAPI.GetClassIDFromSpecID then
+		local classID = SpecAPI.GetClassIDFromSpecID(specID)
+		for _, c in ipairs(ns.GetClasses()) do
+			if c.classID == classID then
+				return c.value
+			end
+		end
 	end
 end
 
