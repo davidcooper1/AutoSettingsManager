@@ -153,15 +153,40 @@ local closePool = NewPool(function()
 	return AddTooltipHooks(b)
 end)
 
+-- Red square arrow buttons from Interface\Buttons\128RedButton (the same
+-- sheet as the red close button). Pixel rectangles of each state on the
+-- 512x2048 texture.
+local RED_BUTTON_FILE = "Interface\\Buttons\\128RedButton"
+local ARROW_COORDS = {
+	Up = {
+		normal = { 130, 915, 258, 1035 },
+		pushed = { 130, 1045, 258, 1165 },
+		disabled = { 260, 915, 388, 1035 },
+	},
+	Down = {
+		normal = { 294, 525, 422, 645 },
+		pushed = { 0, 915, 128, 1035 },
+		disabled = { 294, 655, 422, 775 },
+	},
+}
+
+local function SetSheetTexture(texture, rect)
+	texture:SetTexture(RED_BUTTON_FILE)
+	texture:SetTexCoord(rect[1] / 512, rect[3] / 512, rect[2] / 2048, rect[4] / 2048)
+end
+
 local function MakeArrow(direction)
 	local b = CreateFrame("Button", nil, content)
-	b:SetSize(24, 24)
-	local base = "Interface\\Buttons\\Arrow-" .. direction
-	b:SetNormalTexture(base .. "-Up")
-	b:SetPushedTexture(base .. "-Down")
-	b:SetDisabledTexture(base .. "-Disabled")
-	b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-	return b
+	b:SetSize(24, 23)
+	local coords = ARROW_COORDS[direction]
+	b:SetNormalTexture(RED_BUTTON_FILE)
+	SetSheetTexture(b:GetNormalTexture(), coords.normal)
+	b:SetPushedTexture(RED_BUTTON_FILE)
+	SetSheetTexture(b:GetPushedTexture(), coords.pushed)
+	b:SetDisabledTexture(RED_BUTTON_FILE)
+	SetSheetTexture(b:GetDisabledTexture(), coords.disabled)
+	b:SetHighlightAtlas("RedButton-Highlight", "ADD")
+	return AddTooltipHooks(b)
 end
 local upPool = NewPool(function() return MakeArrow("Up") end)
 local downPool = NewPool(function() return MakeArrow("Down") end)
@@ -222,6 +247,7 @@ local function Arrow(pool, x, y, enabled, onClick)
 	local b = Acquire(pool)
 	b:SetEnabled(enabled)
 	b:SetScript("OnClick", onClick)
+	b.asmTooltip = { pool == upPool and "Move rule up" or "Move rule down" }
 	Place(b, x, y)
 	return b
 end
