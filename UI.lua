@@ -526,6 +526,9 @@ local function Dropdown(x, y, width, options, selected, onSelect, defaultText)
 		end
 		for _, opt in ipairs(options) do
 			local label = opt.color and ns.Colorize(opt.label, opt.color) or opt.label
+			if opt.icon then
+				label = opt.icon .. " " .. label
+			end
 			root:CreateRadio(label, function(value) return value == selected end, function(value)
 				onSelect(value)
 				Changed()
@@ -838,6 +841,17 @@ for _, k in ipairs(STEP_KINDS) do
 end
 table.insert(RULE_KINDS, { value = "runaction", label = "Run Action", color = "ffffd100" })
 
+-- Character rules can also equip one of the character's Equipment Manager
+-- sets (account rules and actions are shared, and sets belong to one
+-- character).
+local CHARACTER_RULE_KINDS = {}
+for _, k in ipairs(RULE_KINDS) do
+	table.insert(CHARACTER_RULE_KINDS, k)
+end
+if ns.EquipSets:IsAvailable() then
+	table.insert(CHARACTER_RULE_KINDS, { value = "equipset", label = "Equip Set", color = "ffffd100" })
+end
+
 local function NewAction(kind, old)
 	-- Switching between Enable and Disable keeps the chosen addon.
 	if Rules.IsAddOnStateAction({ kind = kind }) and old and Rules.IsAddOnStateAction(old) then
@@ -899,6 +913,30 @@ local function DrawActions(list, x, y, kinds, emptyMessage)
 			end
 			Dropdown(cx, y - 2, 200, options, found, function(id)
 				action.actionId = id
+			end, defaultText)
+			cx = cx + 206
+		elseif action.kind == "equipset" then
+			-- Equip Set: one of this character's sets, shown with its icon.
+			-- The set's ID is stored, so renaming the set doesn't break the rule.
+			local options, found = {}, nil
+			local current = ns.EquipSets:Find(action)
+			for _, set in ipairs(ns.EquipSets:GetSets()) do
+				table.insert(options, { value = set.id, label = set.name, icon = set.icon })
+				if current and current.id == set.id then
+					found = set.id
+				end
+			end
+			local defaultText = #options > 0 and "Choose a set..." or "No equipment sets"
+			if (action.setID or action.setName) and not found then
+				defaultText = "|cffff4040" .. (action.setName or "Deleted set") .. "|r"
+			end
+			Dropdown(cx, y - 2, 200, options, found, function(id)
+				for _, opt in ipairs(options) do
+					if opt.value == id then
+						action.setID = id
+						action.setName = opt.label
+					end
+				end
 			end, defaultText)
 			cx = cx + 206
 		elseif Rules.IsAddOnStateAction(action) then
@@ -1054,7 +1092,8 @@ local function DrawRule(rules, index, status, label, y, width)
 	y = y - 8
 	Text(PAD, y - 4, "Then", "GameFontNormalLarge")
 	y = y - 28
-	y = DrawActions(rule.actions, PAD + LABEL_W, y, RULE_KINDS, "No actions yet. This rule won't change anything when it matches.")
+	local kinds = currentTab == TAB_CHARACTER and CHARACTER_RULE_KINDS or RULE_KINDS
+	y = DrawActions(rule.actions, PAD + LABEL_W, y, kinds, "No actions yet. This rule won't change anything when it matches.")
 
 	local height = cardTop - y
 	local bg = Acquire(bgPool)

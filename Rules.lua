@@ -371,6 +371,8 @@ function Rules.ActionTarget(action)
 		return "editmode"
 	elseif Rules.IsAddOnStateAction(action) then
 		return "addonstate:" .. tostring(action.addon)
+	elseif action.kind == "equipset" then
+		return "equipset"
 	end
 	return "addon:" .. tostring(action.sv or action.addon)
 end
@@ -380,6 +382,9 @@ function Rules.ActionLabel(action)
 		return "Edit Mode layout", action.layout or "?"
 	elseif Rules.IsAddOnStateAction(action) then
 		return action.addonTitle or action.addon or "Addon", action.kind == "enableaddon" and "Enabled" or "Disabled"
+	elseif action.kind == "equipset" then
+		local set = ns.EquipSets:Find(action)
+		return "Equipment set", set and set.name or action.setName or "?"
 	end
 	return (action.addonTitle or action.addon or action.sv or "Addon") .. " profile", action.profile or "?"
 end
@@ -397,6 +402,8 @@ function Rules.ActionProblem(action, actions)
 		return ns.EditMode:GetProblem(action)
 	elseif Rules.IsAddOnStateAction(action) then
 		return ns.AddOnState:GetProblem(action)
+	elseif action.kind == "equipset" then
+		return ns.EquipSets:GetProblem(action)
 	end
 	return ns.AceDB:GetProblem(action)
 end

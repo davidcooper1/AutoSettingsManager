@@ -14,6 +14,13 @@ local function CurrentValue(action)
 		return ns.EditMode:GetActiveLayoutName()
 	elseif Rules.IsAddOnStateAction(action) then
 		return ns.AddOnState:IsEnabled(action.addon) and "Enabled" or "Disabled"
+	elseif action.kind == "equipset" then
+		-- Two sets can hold the same gear; the target counts if it's equipped.
+		local set = ns.EquipSets:Find(action)
+		if set and set.isEquipped then
+			return set.name
+		end
+		return ns.EquipSets:GetEquippedName()
 	end
 	local entry = ns.AceDB:FindDatabase(action)
 	return entry and ns.AceDB:GetCurrentProfile(entry)
@@ -24,6 +31,9 @@ local function DesiredValue(action)
 		return action.layout
 	elseif Rules.IsAddOnStateAction(action) then
 		return action.kind == "enableaddon" and "Enabled" or "Disabled"
+	elseif action.kind == "equipset" then
+		local set = ns.EquipSets:Find(action)
+		return set and set.name
 	end
 	return action.profile
 end
@@ -142,12 +152,16 @@ function ns:ApplyPlan(plan)
 				ok = ns.EditMode:Apply(action)
 			elseif Rules.IsAddOnStateAction(action) then
 				ok = ns.AddOnState:Apply(action)
+			elseif action.kind == "equipset" then
+				ok = ns.EquipSets:Apply(action)
 			else
 				ok = ns.AceDB:Apply(action)
 			end
 			if ok then
 				if Rules.IsAddOnStateAction(action) then
 					ns:Print(c.label .. " " .. c.to:lower() .. ".")
+				elseif action.kind == "equipset" then
+					ns:Print("Equipped " .. c.to .. ".")
 				else
 					ns:Print(c.label .. " set to " .. c.to .. ".")
 				end

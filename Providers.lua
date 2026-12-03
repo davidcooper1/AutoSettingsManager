@@ -433,3 +433,103 @@ function AddOnState:Apply(action)
 	ns.reloadNeeded = true
 	return true
 end
+
+-- ---------------------------------------------------------------------------
+-- Equipment Manager sets (character rules only)
+--
+-- Actions store the set's ID, so a renamed set is still found, and its name
+-- at the time it was picked (setName), shown if the set is later deleted.
+-- ---------------------------------------------------------------------------
+local EquipSets = {}
+ns.EquipSets = EquipSets
+
+function EquipSets:IsAvailable()
+	return C_EquipmentSet ~= nil and C_EquipmentSet.GetEquipmentSetIDs ~= nil
+		and C_EquipmentSet.UseEquipmentSet ~= nil
+end
+
+local function SetIcon(icon, size)
+	if not icon then
+		icon = QUESTION_MARK
+	end
+	if CreateSimpleTextureMarkup then
+		return CreateSimpleTextureMarkup(icon, size, size)
+	end
+	return string.format("|T%s:%d:%d|t", tostring(icon), size, size)
+end
+
+local function Info(id)
+	local name, icon, setID, isEquipped = C_EquipmentSet.GetEquipmentSetInfo(id)
+	if not name then
+		return nil
+	end
+	return { id = setID or id, name = name, icon = SetIcon(icon, 16), isEquipped = isEquipped }
+end
+
+-- The player's sets, sorted by name like the Equipment Manager.
+function EquipSets:GetSets()
+	local list = {}
+	if not self:IsAvailable() then
+		return list
+	end
+	for _, id in ipairs(C_EquipmentSet.GetEquipmentSetIDs() or {}) do
+		local info = Info(id)
+		if info then
+			table.insert(list, info)
+		end
+	end
+	table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
+	return list
+end
+
+-- The set an action points at: by ID, or by name for an action without one.
+function EquipSets:Find(action)
+	if not self:IsAvailable() then
+		return nil
+	end
+	if action.setID then
+		return Info(action.setID)
+	end
+	if action.setName and C_EquipmentSet.GetEquipmentSetID then
+		local id = C_EquipmentSet.GetEquipmentSetID(action.setName)
+		return id and Info(id)
+	end
+end
+
+-- Name of the set that is fully equipped right now, or "None".
+function EquipSets:GetEquippedName()
+	for _, set in ipairs(self:GetSets()) do
+		if set.isEquipped then
+			return set.name
+		end
+	end
+	return "None"
+end
+
+function EquipSets:GetProblem(action)
+	if not self:IsAvailable() then
+		return "Equipment sets aren't available in this version of the game."
+	end
+	if not action.setID and not action.setName then
+		return "No equipment set selected."
+	end
+	if not self:Find(action) then
+		return "The equipment set " .. (action.setName or "") .. " no longer exists."
+	end
+end
+
+function EquipSets:Apply(action)
+	local set = self:Find(action)
+	if not set then
+		return false
+	end
+	if set.isEquipped then
+		return true
+	end
+	return C_EquipmentSet.UseEquipmentSet(set.id) ~= false
+end
+
+-- Sets were added, removed, renamed or re-iconed.
+ns:OnOptional("EQUIPMENT_SETS_CHANGED", function()
+	ns:Fire("ProvidersChanged")
+end)
