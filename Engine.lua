@@ -12,13 +12,20 @@ local BULLET = "- "
 local function CurrentValue(action)
 	if action.kind == "editmode" then
 		return ns.EditMode:GetActiveLayoutName()
+	elseif Rules.IsAddOnStateAction(action) then
+		return ns.AddOnState:IsEnabled(action.addon) and "Enabled" or "Disabled"
 	end
 	local entry = ns.AceDB:FindDatabase(action)
 	return entry and ns.AceDB:GetCurrentProfile(entry)
 end
 
 local function DesiredValue(action)
-	return action.kind == "editmode" and action.layout or action.profile
+	if action.kind == "editmode" then
+		return action.layout
+	elseif Rules.IsAddOnStateAction(action) then
+		return action.kind == "enableaddon" and "Enabled" or "Disabled"
+	end
+	return action.profile
 end
 
 -- Builds the list of changes for a set of actions. Later actions on the same
@@ -107,16 +114,40 @@ function ns:ApplyPlan(plan)
 			local ok
 			if action.kind == "editmode" then
 				ok = ns.EditMode:Apply(action)
+			elseif Rules.IsAddOnStateAction(action) then
+				ok = ns.AddOnState:Apply(action)
 			else
 				ok = ns.AceDB:Apply(action)
 			end
 			if ok then
-				ns:Print(c.label .. " set to " .. c.to .. ".")
+				if Rules.IsAddOnStateAction(action) then
+					ns:Print(c.label .. " " .. c.to:lower() .. ".")
+				else
+					ns:Print(c.label .. " set to " .. c.to .. ".")
+				end
 			end
 		end
 	end
 	ns:Fire("StateChanged")
+	-- Enabling or disabling an addon only takes effect after a reload.
+	if ns.reloadNeeded then
+		ns.reloadNeeded = false
+		StaticPopup_Show("AUTOSETTINGSMANAGER_RELOAD")
+	end
 end
+
+StaticPopupDialogs.AUTOSETTINGSMANAGER_RELOAD = {
+	text = "Addons were enabled or disabled. Reload the UI now for the change to take effect?",
+	button1 = RELOADUI or "Reload UI",
+	button2 = "Later",
+	OnAccept = function()
+		ReloadUI()
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
 
 StaticPopupDialogs[DIALOG] = {
 	text = "%s",

@@ -476,13 +476,16 @@ end
 local ACTION_KINDS = {
 	{ value = "editmode", label = "Switch Edit Mode Layout", color = "ffffd100" },
 	{ value = "addon", label = "Switch Addon Profile", color = "ffffd100" },
+	{ value = "enableaddon", label = "Enable Addon", color = "ffffd100" },
+	{ value = "disableaddon", label = "Disable Addon", color = "ffffd100" },
 }
 
-local function NewAction(kind)
-	if kind == "addon" then
-		return { kind = "addon" }
+local function NewAction(kind, old)
+	-- Switching between Enable and Disable keeps the chosen addon.
+	if Rules.IsAddOnStateAction({ kind = kind }) and old and Rules.IsAddOnStateAction(old) then
+		return { kind = kind, addon = old.addon, addonTitle = old.addonTitle }
 	end
-	return { kind = "editmode" }
+	return { kind = kind }
 end
 
 local function DrawActions(rule, x, y)
@@ -492,7 +495,7 @@ local function DrawActions(rule, x, y)
 		local cx = x + 20
 		Dropdown(cx, y - 2, 180, ACTION_KINDS, action.kind, function(kind)
 			if kind ~= action.kind then
-				rule.actions[j] = NewAction(kind)
+				rule.actions[j] = NewAction(kind, action)
 			end
 		end)
 		cx = cx + 186
@@ -522,36 +525,56 @@ local function DrawActions(rule, x, y)
 			cx = cx + 166
 		end
 
-		Text(cx, y - 7, "to", "GameFontHighlightSmall")
-		cx = cx + 20
-
-		local valueOptions, selected, current = {}, nil, nil
-		if action.kind == "editmode" then
-			for _, l in ipairs(ns.EditMode:GetLayouts()) do
-				table.insert(valueOptions, { value = l.name, label = l.name })
+		if Rules.IsAddOnStateAction(action) then
+			-- Enable / Disable: just the addon, no "to" value.
+			local options, found = {}, nil
+			for _, a in ipairs(ns.AddOnState:GetAddOns()) do
+				table.insert(options, { value = a.name, label = a.title })
+				if a.name == action.addon then
+					found = a.name
+				end
 			end
-			current = action.layout
+			local missingText
+			if action.addon and not found then
+				missingText = "|cffff4040" .. (action.addonTitle or action.addon) .. "|r"
+			end
+			Dropdown(cx, y - 2, 200, options, found, function(name)
+				action.addon = name
+				action.addonTitle = ns.AddOnState:Title(name)
+			end, missingText or "Choose an addon...")
+			cx = cx + 206
 		else
-			local entry = ns.AceDB:FindDatabase(action)
-			for _, p in ipairs(ns.AceDB:GetProfiles(entry)) do
-				table.insert(valueOptions, { value = p, label = p })
-			end
-			current = action.profile
-		end
-		for _, opt in ipairs(valueOptions) do
-			if opt.value == current then
-				selected = current
-			end
-		end
-		local valueDefault = current and not selected and ("|cffff4040" .. current .. "|r") or "Select..."
-		Dropdown(cx, y - 2, 150, valueOptions, selected, function(value)
+			Text(cx, y - 7, "to", "GameFontHighlightSmall")
+			cx = cx + 20
+
+			local valueOptions, selected, current = {}, nil, nil
 			if action.kind == "editmode" then
-				action.layout = value
+				for _, l in ipairs(ns.EditMode:GetLayouts()) do
+					table.insert(valueOptions, { value = l.name, label = l.name })
+				end
+				current = action.layout
 			else
-				action.profile = value
+				local entry = ns.AceDB:FindDatabase(action)
+				for _, p in ipairs(ns.AceDB:GetProfiles(entry)) do
+					table.insert(valueOptions, { value = p, label = p })
+				end
+				current = action.profile
 			end
-		end, valueDefault)
-		cx = cx + 156
+			for _, opt in ipairs(valueOptions) do
+				if opt.value == current then
+					selected = current
+				end
+			end
+			local valueDefault = current and not selected and ("|cffff4040" .. current .. "|r") or "Select..."
+			Dropdown(cx, y - 2, 150, valueOptions, selected, function(value)
+				if action.kind == "editmode" then
+					action.layout = value
+				else
+					action.profile = value
+				end
+			end, valueDefault)
+			cx = cx + 156
+		end
 
 		Close(cx, y - 3, function()
 			table.remove(rule.actions, j)

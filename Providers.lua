@@ -313,3 +313,86 @@ end
 ns:On("EDIT_MODE_LAYOUTS_UPDATED", function()
 	ns:Fire("ProvidersChanged")
 end)
+
+-- ===========================================================================
+-- Addon enable / disable
+--
+-- Works like the game's own AddOn list in-game: changes apply to the current
+-- character and take effect after the UI is reloaded.
+-- ===========================================================================
+local AddOnState = {}
+ns.AddOnState = AddOnState
+
+local EnableAddOn = C_AddOns and C_AddOns.EnableAddOn or EnableAddOn
+local DisableAddOn = C_AddOns and C_AddOns.DisableAddOn or DisableAddOn
+local GetAddOnEnableState = C_AddOns and C_AddOns.GetAddOnEnableState or GetAddOnEnableState
+local SaveAddOns = C_AddOns and C_AddOns.SaveAddOns or SaveAddOns
+local DoesAddOnExist = C_AddOns and C_AddOns.DoesAddOnExist
+
+local function Character()
+	return UnitGUID("player")
+end
+
+local function Exists(name)
+	if not name then
+		return false
+	end
+	if DoesAddOnExist then
+		local ok, exists = pcall(DoesAddOnExist, name)
+		return ok and exists
+	end
+	local ok, found = pcall(GetAddOnInfo, name)
+	return ok and found ~= nil
+end
+
+-- Every installed addon except this one, for the addon dropdown.
+function AddOnState:GetAddOns()
+	local list = {}
+	for i = 1, GetNumAddOns() do
+		local name, title = GetAddOnInfo(i)
+		if name and name ~= ADDON_NAME then
+			title = StripColor(title)
+			table.insert(list, { name = name, title = title ~= "" and title or name })
+		end
+	end
+	table.sort(list, function(a, b) return a.title:lower() < b.title:lower() end)
+	return list
+end
+
+function AddOnState:Title(name)
+	return name and AddOnTitle(name) or "?"
+end
+
+function AddOnState:IsEnabled(name)
+	local ok, state = pcall(GetAddOnEnableState, name, Character())
+	if not ok or not state then
+		return false
+	end
+	local none = Enum and Enum.AddOnEnableState and Enum.AddOnEnableState.None or 0
+	return state > none
+end
+
+function AddOnState:GetProblem(action)
+	if not action.addon then
+		return "No addon selected."
+	end
+	if not Exists(action.addon) then
+		return (action.addonTitle or action.addon) .. " is no longer installed."
+	end
+end
+
+function AddOnState:Apply(action)
+	if self:GetProblem(action) then
+		return false
+	end
+	if action.kind == "enableaddon" then
+		EnableAddOn(action.addon, Character())
+	else
+		DisableAddOn(action.addon, Character())
+	end
+	if SaveAddOns then
+		SaveAddOns()
+	end
+	ns.reloadNeeded = true
+	return true
+end

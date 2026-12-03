@@ -320,9 +320,17 @@ end
 -- ---------------------------------------------------------------------------
 -- Actions
 -- ---------------------------------------------------------------------------
+function Rules.IsAddOnStateAction(action)
+	return action.kind == "enableaddon" or action.kind == "disableaddon"
+end
+
+-- Actions on the same target replace each other (the later rule wins), so
+-- enabling and disabling the same addon share a target.
 function Rules.ActionTarget(action)
 	if action.kind == "editmode" then
 		return "editmode"
+	elseif Rules.IsAddOnStateAction(action) then
+		return "addonstate:" .. tostring(action.addon)
 	end
 	return "addon:" .. tostring(action.sv or action.addon)
 end
@@ -330,6 +338,8 @@ end
 function Rules.ActionLabel(action)
 	if action.kind == "editmode" then
 		return "Edit Mode layout", action.layout or "?"
+	elseif Rules.IsAddOnStateAction(action) then
+		return action.addonTitle or action.addon or "Addon", action.kind == "enableaddon" and "Enabled" or "Disabled"
 	end
 	return (action.addonTitle or action.addon or action.sv or "Addon") .. " profile", action.profile or "?"
 end
@@ -337,6 +347,8 @@ end
 function Rules.ActionProblem(action)
 	if action.kind == "editmode" then
 		return ns.EditMode:GetProblem(action)
+	elseif Rules.IsAddOnStateAction(action) then
+		return ns.AddOnState:GetProblem(action)
 	end
 	return ns.AceDB:GetProblem(action)
 end

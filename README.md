@@ -13,6 +13,7 @@ Open **Options → AddOns → Auto Settings Manager**, or type `/asm`.
 - **Then** lists the actions the rule runs, in order:
   - **Switch Edit Mode Layout** picks one of your Edit Mode layouts.
   - **Switch Addon Profile** picks any addon that registers its settings with AceDB-3.0, and one of its profiles.
+  - **Enable Addon** / **Disable Addon** turns an installed addon on or off for the current character, like the game's AddOn list. This takes effect after a UI reload, so after applying it the addon offers to reload for you.
 - **Run Now** applies a rule's actions immediately, without checking its conditions.
 - **Save** stores your rules. Edits aren't stored or acted on until you press it, so nothing runs while you're still building rules. If you close the Settings window with unsaved changes you're asked whether to save or discard them.
 - When you save, a group inside a group with the same AND/OR is merged into its parent (`A AND (B AND C)` becomes `A AND B AND C`). Rules that were simplified are marked on the page.
