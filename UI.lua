@@ -328,8 +328,9 @@ end
 
 -- A dropdown whose menu starts with the game's search box (SearchBoxTemplate,
 -- the same box used by the Settings and AddOn list searches). Typing filters
--- the list; the open menu is regenerated in place, which the dropdown supports
--- without closing it.
+-- the list. The menu is closed and reopened on each change rather than
+-- regenerated in place: rebuilding an open scrolling menu left the old rows
+-- drawn on top of the new ones.
 local MIN_SEARCH_WIDTH = 220
 
 local function Matches(opt, filter)
@@ -346,8 +347,8 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 	dd:SetWidth(width)
 	dd:SetDefaultText(defaultText or "Select...")
 	dd:SetupMenu(function(owner, root)
-		-- A fresh open starts with an empty search; regenerating while open keeps it.
-		if not owner:IsMenuOpen() then
+		-- A fresh open starts with an empty search; reopening to filter keeps it.
+		if not owner.asmReopening then
 			owner.asmFilter = ""
 		end
 		local filter = owner.asmFilter or ""
@@ -378,7 +379,10 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 				local text = self:GetText()
 				if text ~= (owner.asmFilter or "") then
 					owner.asmFilter = text
-					owner:GenerateMenu()
+					owner.asmReopening = true
+					owner:CloseMenu()
+					owner:OpenMenu()
+					owner.asmReopening = false
 				end
 			end)
 			box:SetScript("OnEscapePressed", function()
@@ -393,7 +397,7 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 					Changed()
 				end
 			end)
-			-- Keep typing in the box after the menu is rebuilt.
+			-- Keep typing in the box after the menu is reopened.
 			C_Timer.After(0, function()
 				if box:IsVisible() then
 					box:SetFocus()
