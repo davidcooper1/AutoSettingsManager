@@ -1183,22 +1183,33 @@ end
 
 saveButton:SetScript("OnClick", Save)
 
-local function ScrollToEnd()
-	C_Timer.After(0.05, function()
+-- Adds a card and shows it in the same frame: the page is rebuilt right away
+-- (not on the next frame, as other edits are) and the list is moved to the
+-- end before anything is drawn, so it doesn't flash the old position first.
+-- The scroll range is worked out from the new content height because the
+-- frame's own range only updates on the next layout pass.
+local function AddAndScrollToEnd(list, item)
+	table.insert(list, item)
+	MarkDirty()
+	Refresh()
+	local range = math.max(0, content:GetHeight() - scroll:GetHeight())
+	local bar = scroll.ScrollBar
+	if bar and bar.SetMinMaxValues then
+		bar:SetMinMaxValues(0, range)
+		bar:SetValue(range)
+	end
+	scroll:SetVerticalScroll(range)
+	C_Timer.After(0, function()
 		scroll:SetVerticalScroll(scroll:GetVerticalScrollRange())
 	end)
 end
 
 newRuleButton:SetScript("OnClick", function()
-	table.insert(Draft(), Rules.NewRule())
-	Changed()
-	ScrollToEnd()
+	AddAndScrollToEnd(Draft(), Rules.NewRule())
 end)
 
 newActionButton:SetScript("OnClick", function()
-	table.insert(DraftActions(), Rules.NewPrebuilt())
-	Changed()
-	ScrollToEnd()
+	AddAndScrollToEnd(DraftActions(), Rules.NewPrebuilt())
 end)
 
 local tabGroup = CreateRadioButtonGroup()
