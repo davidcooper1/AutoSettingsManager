@@ -94,10 +94,11 @@ end
 
 -- The dialog's own text is always centered, so the heading and the list of
 -- changes go in a left-aligned block passed as StaticPopup_Show's
--- insertedFrame, which the dialog centers under its (empty) text. The dialog
--- uses wideText (a 360px text area); the block is a little narrower than that
--- so it keeps a margin inside the dialog's border.
-local CONTENT_WIDTH = 340
+-- insertedFrame, which the dialog centers under its (empty) text.
+-- Dialog width: "wide" makes GameDialogMixin:GetInitialWidth return 420
+-- instead of 320, and "wideText" sizes the text area to 360 to match. The
+-- block uses that 360px text area, leaving the usual margin to the border.
+local CONTENT_WIDTH = 360
 local changeList = CreateFrame("Frame")
 changeList:Hide()
 
@@ -177,6 +178,7 @@ StaticPopupDialogs.AUTOSETTINGSMANAGER_RELOAD = {
 
 StaticPopupDialogs[DIALOG] = {
 	text = "%s",
+	wide = true,
 	wideText = true,
 	button1 = "Apply",
 	button2 = "Not Now",
