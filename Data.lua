@@ -1,0 +1,293 @@
+local _, ns = ...
+
+-- ---------------------------------------------------------------------------
+-- API shims: Retail and Forever share most of the client, but some calls moved
+-- into C_ namespaces over time. Resolve whatever this client offers.
+-- ---------------------------------------------------------------------------
+local SpecAPI = C_SpecializationInfo or {}
+local GetSpecializationIndex = SpecAPI.GetSpecialization or GetSpecialization
+local GetSpecializationInfoByIndex = SpecAPI.GetSpecializationInfo or GetSpecializationInfo
+local GetSpecializationRoleByIndex = SpecAPI.GetSpecializationRole or GetSpecializationRole
+local GetSpecInfoForClass = SpecAPI.GetSpecializationInfoForClassID or GetSpecializationInfoForClassID
+local GetNumSpecsForClass = SpecAPI.GetNumSpecializationsForClassID or GetNumSpecializationsForClassID
+local GetSpecInfoByID = SpecAPI.GetSpecializationInfoByID or GetSpecializationInfoByID
+
+ns.HasSpecs = (GetSpecializationIndex ~= nil and GetSpecInfoForClass ~= nil and GetNumSpecsForClass ~= nil)
+
+local WHITE = "ffffffff"
+
+function ns.ClassColorMarkup(classFile)
+	if C_ClassColor and C_ClassColor.GetClassColor then
+		local color = C_ClassColor.GetClassColor(classFile)
+		if color then
+			return color:GenerateHexColor()
+		end
+	end
+	local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+	return color and color.colorStr or WHITE
+end
+
+local function Colorize(text, hex)
+	return "|c" .. (hex or WHITE) .. text .. "|r"
+end
+ns.Colorize = Colorize
+
+-- ---------------------------------------------------------------------------
+-- Option lists
+-- ---------------------------------------------------------------------------
+local classCache
+function ns.GetClasses()
+	if classCache then
+		return classCache
+	end
+	classCache = {}
+	for i = 1, GetNumClasses() do
+		local name, file, id = GetClassInfo(i)
+		if name and file then
+			table.insert(classCache, { value = file, label = name, classID = id, color = ns.ClassColorMarkup(file) })
+		end
+	end
+	table.sort(classCache, function(a, b) return a.label < b.label end)
+	return classCache
+end
+
+function ns.GetClassByFile(file)
+	for _, c in ipairs(ns.GetClasses()) do
+		if c.value == file then
+			return c
+		end
+	end
+end
+
+local specCache
+function ns.GetSpecs()
+	if specCache then
+		return specCache
+	end
+	specCache = {}
+	if not ns.HasSpecs then
+		return specCache
+	end
+	for _, class in ipairs(ns.GetClasses()) do
+		local count = GetNumSpecsForClass(class.classID) or 0
+		for i = 1, count do
+			local specID, specName = GetSpecInfoForClass(class.classID, i)
+			if specID and specName then
+				table.insert(specCache, {
+					value = specID,
+					label = class.label .. " - " .. specName,
+					classFile = class.value,
+					color = class.color,
+				})
+			end
+		end
+	end
+	return specCache
+end
+
+function ns.GetSpecClassFile(specID)
+	for _, s in ipairs(ns.GetSpecs()) do
+		if s.value == specID then
+			return s.classFile
+		end
+	end
+	if GetSpecInfoByID then
+		return select(6, GetSpecInfoByID(specID))
+	end
+end
+
+ns.Roles = {
+	{ value = "TANK", label = TANK or "Tank" },
+	{ value = "HEALER", label = HEALER or "Healer" },
+	{ value = "DAMAGER", label = DAMAGER or "Damage" },
+}
+
+local baseResolutions = {
+	"1280x720", "1366x768", "1600x900", "1920x1080", "1920x1200", "2560x1080",
+	"2560x1440", "2560x1600", "3440x1440", "3840x1600", "3840x2160", "5120x1440", "5120x2160",
+}
+
+local function ParseResolution(text)
+	local w, h = tostring(text or ""):match("^(%d+)x(%d+)$")
+	return tonumber(w), tonumber(h)
+end
+ns.ParseResolution = ParseResolution
+
+function ns.GetResolutions()
+	local list, seen = {}, {}
+	local function add(res)
+		if res and not seen[res] then
+			seen[res] = true
+			local w, h = ParseResolution(res)
+			table.insert(list, { value = res, label = w .. " x " .. h, w = w, h = h })
+		end
+	end
+	for _, res in ipairs(baseResolutions) do
+		add(res)
+	end
+	add(ns.GetCurrentResolution())
+	table.sort(list, function(a, b)
+		if a.w ~= b.w then return a.w < b.w end
+		return a.h < b.h
+	end)
+	return list
+end
+
+ns.AspectRatios = {
+	{ value = "4:3", label = "4:3", ratio = 4 / 3 },
+	{ value = "16:10", label = "16:10", ratio = 16 / 10 },
+	{ value = "16:9", label = "16:9", ratio = 16 / 9 },
+	{ value = "21:9", label = "21:9 (Ultrawide)", ratio = 64 / 27 },
+	{ value = "32:9", label = "32:9 (Super ultrawide)", ratio = 32 / 9 },
+}
+
+ns.InstanceTypes = {
+	{ value = "none", label = "Open World" },
+	{ value = "party", label = "Dungeon" },
+	{ value = "raid", label = "Raid" },
+	{ value = "delve", label = "Delve" },
+	{ value = "scenario", label = "Scenario" },
+	{ value = "pvp", label = "Battleground" },
+	{ value = "arena", label = "Arena" },
+}
+
+ns.GroupTypes = {
+	{ value = "solo", label = "Solo" },
+	{ value = "party", label = "Party" },
+	{ value = "raid", label = "Raid Group" },
+}
+
+-- ---------------------------------------------------------------------------
+-- Condition types
+-- ---------------------------------------------------------------------------
+local EQ = { "is", "is not" }
+
+ns.ConditionTypes = {
+	{ key = "class", label = "Class", ops = EQ, options = ns.GetClasses },
+	{ key = "spec", label = "Specialization", ops = EQ, options = ns.GetSpecs, requiresSpecs = true },
+	{ key = "role", label = "Role", ops = EQ, options = function() return ns.Roles end },
+	{ key = "resolution", label = "Display Resolution", ops = { "is", "is at least", "is at most" }, options = ns.GetResolutions },
+	{ key = "aspect", label = "Aspect Ratio", ops = EQ, options = function() return ns.AspectRatios end },
+	{ key = "instance", label = "Instance Type", ops = EQ, options = function() return ns.InstanceTypes end },
+	{ key = "group", label = "Group Type", ops = EQ, options = function() return ns.GroupTypes end },
+}
+
+ns.ConditionTypeByKey = {}
+for _, t in ipairs(ns.ConditionTypes) do
+	ns.ConditionTypeByKey[t.key] = t
+end
+
+function ns.GetAvailableConditionTypes()
+	local list = {}
+	for _, t in ipairs(ns.ConditionTypes) do
+		if not t.requiresSpecs or ns.HasSpecs then
+			table.insert(list, t)
+		end
+	end
+	return list
+end
+
+function ns.GetOption(typeKey, value)
+	local t = ns.ConditionTypeByKey[typeKey]
+	if not t then
+		return
+	end
+	for _, opt in ipairs(t.options()) do
+		if opt.value == value then
+			return opt
+		end
+	end
+end
+
+function ns.FormatValue(typeKey, value)
+	if value == nil then
+		return "..."
+	end
+	local opt = ns.GetOption(typeKey, value)
+	if opt then
+		return opt.color and Colorize(opt.label, opt.color) or opt.label
+	end
+	return tostring(value)
+end
+
+-- ---------------------------------------------------------------------------
+-- Current game state
+-- ---------------------------------------------------------------------------
+function ns.GetCurrentResolution()
+	local w, h = GetPhysicalScreenSize()
+	if w and h and w > 0 and h > 0 then
+		return string.format("%dx%d", w, h)
+	end
+end
+
+local function NearestAspect(w, h)
+	if not w or not h or h == 0 then
+		return
+	end
+	local ratio, best, bestDiff = w / h, nil, math.huge
+	for _, a in ipairs(ns.AspectRatios) do
+		local diff = math.abs(a.ratio - ratio)
+		if diff < bestDiff then
+			best, bestDiff = a.value, diff
+		end
+	end
+	return best
+end
+
+local function CurrentInstanceType()
+	local inInstance, instanceType = IsInInstance()
+	if not inInstance then
+		return "none"
+	end
+	if C_PartyInfo and C_PartyInfo.IsDelveInProgress and C_PartyInfo.IsDelveInProgress() then
+		return "delve"
+	end
+	local difficultyID = select(3, GetInstanceInfo())
+	if difficultyID == 208 then
+		return "delve"
+	end
+	return instanceType or "none"
+end
+
+local function CurrentSpecAndRole()
+	local specID, role
+	if GetSpecializationIndex then
+		local index = GetSpecializationIndex()
+		if index and index > 0 then
+			specID = GetSpecializationInfoByIndex and GetSpecializationInfoByIndex(index)
+			role = GetSpecializationRoleByIndex and GetSpecializationRoleByIndex(index)
+		end
+	end
+	if not role or role == "NONE" then
+		local assigned = UnitGroupRolesAssigned and UnitGroupRolesAssigned("player")
+		if assigned and assigned ~= "NONE" then
+			role = assigned
+		end
+	end
+	return specID, role
+end
+
+function ns.GetContext()
+	local _, classFile = UnitClass("player")
+	local specID, role = CurrentSpecAndRole()
+	local resolution = ns.GetCurrentResolution()
+	local w, h = ParseResolution(resolution)
+	local group = IsInRaid() and "raid" or (IsInGroup() and "party" or "solo")
+	return {
+		class = classFile,
+		spec = specID,
+		role = role,
+		resolution = resolution,
+		aspect = NearestAspect(w, h),
+		instance = CurrentInstanceType(),
+		group = group,
+	}
+end
+
+-- Short text describing the context; used to avoid re-prompting the same situation.
+function ns.ContextSignature(ctx)
+	return table.concat({
+		tostring(ctx.class), tostring(ctx.spec), tostring(ctx.role), tostring(ctx.resolution),
+		tostring(ctx.aspect), tostring(ctx.instance), tostring(ctx.group),
+	}, "|")
+end

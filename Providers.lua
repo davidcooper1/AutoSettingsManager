@@ -1,0 +1,309 @@
+local ADDON_NAME, ns = ...
+
+-- ===========================================================================
+-- AceDB profiles
+--
+-- Nothing here reads addon files. Every addon that uses AceDB-3.0 registers
+-- its database object with the shared library at runtime; we read that live
+-- registry, so any AceDB addon the player has loaded shows up automatically.
+-- ===========================================================================
+local AceDBProvider = {}
+ns.AceDB = AceDBProvider
+
+local dbOwner = {}   -- db object -> addon folder name
+local dbSVName = {}  -- db object -> SavedVariables global name
+
+local function GetAceDB()
+	return LibStub and LibStub("AceDB-3.0", true)
+end
+
+local function Normalize(text)
+	return (tostring(text or ""):lower():gsub("[^%w]", ""))
+end
+
+local function StripColor(text)
+	text = tostring(text or "")
+	text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")
+	return strtrim(text)
+end
+
+local GetNumAddOns = C_AddOns and C_AddOns.GetNumAddOns or GetNumAddOns
+local GetAddOnInfo = C_AddOns and C_AddOns.GetAddOnInfo or GetAddOnInfo
+local IsAddOnLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+local GetAddOnMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+
+local function FindSVName(db)
+	if dbSVName[db] ~= nil then
+		return dbSVName[db] or nil
+	end
+	local sv = db.sv
+	if type(sv) == "table" then
+		for k, v in pairs(_G) do
+			if v == sv and type(k) == "string" then
+				dbSVName[db] = k
+				return k
+			end
+		end
+	end
+	dbSVName[db] = false
+	return nil
+end
+
+-- Fallback when the database was created before we could watch ADDON_LOADED:
+-- pick the loaded addon whose name best prefixes the SavedVariables name.
+local function GuessOwner(svName)
+	local target = Normalize(svName)
+	if target == "" then
+		return nil
+	end
+	local best, bestLen
+	for i = 1, GetNumAddOns() do
+		local name = GetAddOnInfo(i)
+		if name and IsAddOnLoaded(name) then
+			local n = Normalize(name)
+			if n ~= "" and target:sub(1, #n) == n and (not bestLen or #n > bestLen) then
+				best, bestLen = name, #n
+			end
+		end
+	end
+	return best
+end
+
+local function ScanRegistry(attributeTo)
+	local AceDB = GetAceDB()
+	if not AceDB or type(AceDB.db_registry) ~= "table" then
+		return
+	end
+	for db in pairs(AceDB.db_registry) do
+		if type(db) == "table" and not db.parent and dbOwner[db] == nil then
+			-- Prefer matching the SavedVariables name to a loaded addon; fall back to
+			-- the addon whose ADDON_LOADED event we're handling.
+			local owner = GuessOwner(FindSVName(db))
+			if not owner and attributeTo and attributeTo ~= ADDON_NAME then
+				owner = attributeTo
+			end
+			dbOwner[db] = owner or false
+		end
+	end
+end
+
+-- Databases created by addons that loaded before this one.
+ScanRegistry(nil)
+
+ns:On("ADDON_LOADED", function(_, name)
+	ScanRegistry(name)
+	ns:Fire("ProvidersChanged")
+end)
+
+ns:On("PLAYER_LOGIN", function()
+	ScanRegistry(nil)
+	ns:Fire("ProvidersChanged")
+end)
+
+local function AddOnTitle(name)
+	local title = GetAddOnMetadata and GetAddOnMetadata(name, "Title")
+	title = StripColor(title)
+	return title ~= "" and title or name
+end
+
+-- Returns a list of { key, addon, sv, title, db } for every AceDB database
+-- currently registered. key is what rules store.
+function AceDBProvider:GetDatabases()
+	ScanRegistry(nil)
+	local AceDB = GetAceDB()
+	local list = {}
+	if not AceDB or type(AceDB.db_registry) ~= "table" then
+		return list
+	end
+	local perAddon = {}
+	for db in pairs(AceDB.db_registry) do
+		if type(db) == "table" and not db.parent and type(db.GetProfiles) == "function" then
+			local sv = FindSVName(db)
+			local addon = dbOwner[db] or nil
+			local entry = {
+				db = db,
+				sv = sv,
+				addon = addon,
+				key = (addon or "?") .. ":" .. (sv or "?"),
+			}
+			table.insert(list, entry)
+			if addon then
+				perAddon[addon] = (perAddon[addon] or 0) + 1
+			end
+		end
+	end
+	for _, e in ipairs(list) do
+		local base = e.addon and AddOnTitle(e.addon) or (e.sv or "Unknown addon")
+		if e.addon and perAddon[e.addon] > 1 and e.sv then
+			base = base .. " (" .. e.sv .. ")"
+		end
+		e.title = base
+	end
+	table.sort(list, function(a, b) return a.title:lower() < b.title:lower() end)
+	return list
+end
+
+function AceDBProvider:FindDatabase(action)
+	for _, e in ipairs(self:GetDatabases()) do
+		if action.sv and e.sv == action.sv then
+			return e
+		end
+	end
+	if action.addon then
+		for _, e in ipairs(self:GetDatabases()) do
+			if e.addon == action.addon then
+				return e
+			end
+		end
+	end
+end
+
+function AceDBProvider:GetProfiles(entry)
+	local profiles = {}
+	if entry and entry.db then
+		local list = entry.db:GetProfiles()
+		for _, name in ipairs(list or {}) do
+			table.insert(profiles, name)
+		end
+		table.sort(profiles, function(a, b) return a:lower() < b:lower() end)
+	end
+	return profiles
+end
+
+function AceDBProvider:GetCurrentProfile(entry)
+	return entry and entry.db and entry.db:GetCurrentProfile()
+end
+
+function AceDBProvider:HasProfile(entry, profile)
+	for _, name in ipairs(self:GetProfiles(entry)) do
+		if name == profile then
+			return true
+		end
+	end
+	return false
+end
+
+-- Describes why an addon action can't be applied, or nil if it can.
+function AceDBProvider:GetProblem(action)
+	if not action.addon and not action.sv then
+		return "No addon selected."
+	end
+	local entry = self:FindDatabase(action)
+	if not entry then
+		local label = action.addonTitle or action.addon or action.sv
+		if action.addon and GetAddOnInfo then
+			local ok, name, _, _, _, reason = pcall(GetAddOnInfo, action.addon)
+			if not ok then
+				name = nil
+			end
+			if not name or reason == "MISSING" then
+				return label .. " is no longer installed."
+			elseif reason == "DISABLED" then
+				return label .. " is disabled."
+			end
+		end
+		return label .. " isn't loaded or no longer uses AceDB profiles."
+	end
+	if not action.profile then
+		return "No profile selected."
+	end
+	if not self:HasProfile(entry, action.profile) then
+		return entry.title .. " has no profile named \"" .. action.profile .. "\"."
+	end
+end
+
+function AceDBProvider:Apply(action)
+	local entry = self:FindDatabase(action)
+	if entry and action.profile and self:HasProfile(entry, action.profile) then
+		entry.db:SetProfile(action.profile)
+		return true
+	end
+	return false
+end
+
+-- ===========================================================================
+-- Edit Mode layouts
+-- ===========================================================================
+local EditModeProvider = {}
+ns.EditMode = EditModeProvider
+
+function EditModeProvider:IsAvailable()
+	return C_EditMode ~= nil and C_EditMode.GetLayouts ~= nil and C_EditMode.SetActiveLayout ~= nil
+end
+
+-- Layouts as the Edit Mode dropdown shows them: presets first, then saved
+-- layouts. The index is what C_EditMode.SetActiveLayout expects.
+function EditModeProvider:GetLayouts()
+	local list = {}
+	if not self:IsAvailable() then
+		return list
+	end
+	local layouts
+	if EditModeManagerFrame and EditModeManagerFrame.GetLayouts and EditModeManagerFrame.layoutInfo then
+		layouts = EditModeManagerFrame:GetLayouts()
+	else
+		local info = C_EditMode.GetLayouts()
+		layouts = {}
+		if EditModePresetLayoutManager and EditModePresetLayoutManager.GetCopyOfPresetLayouts then
+			layouts = EditModePresetLayoutManager:GetCopyOfPresetLayouts()
+		end
+		for _, l in ipairs(info and info.layouts or {}) do
+			table.insert(layouts, l)
+		end
+	end
+	for index, layout in ipairs(layouts or {}) do
+		if layout.layoutName then
+			table.insert(list, { index = index, name = layout.layoutName })
+		end
+	end
+	return list
+end
+
+function EditModeProvider:GetActiveLayoutName()
+	if not self:IsAvailable() then
+		return nil
+	end
+	local info = C_EditMode.GetLayouts()
+	local active = info and info.activeLayout
+	for _, l in ipairs(self:GetLayouts()) do
+		if l.index == active then
+			return l.name
+		end
+	end
+end
+
+function EditModeProvider:FindLayout(name)
+	for _, l in ipairs(self:GetLayouts()) do
+		if l.name == name then
+			return l
+		end
+	end
+end
+
+function EditModeProvider:GetProblem(action)
+	if not self:IsAvailable() then
+		return "Edit Mode isn't available in this version of the game."
+	end
+	if not action.layout then
+		return "No layout selected."
+	end
+	if not self:FindLayout(action.layout) then
+		return "The Edit Mode layout \"" .. action.layout .. "\" no longer exists."
+	end
+end
+
+function EditModeProvider:Apply(action)
+	local layout = self:FindLayout(action.layout)
+	if not layout then
+		return false
+	end
+	-- Call the C API directly rather than EditModeManagerFrame:SelectLayout so the
+	-- Edit Mode frames aren't tainted; the manager picks the change up from the
+	-- EDIT_MODE_LAYOUTS_UPDATED event.
+	C_EditMode.SetActiveLayout(layout.index)
+	return true
+end
+
+ns:On("EDIT_MODE_LAYOUTS_UPDATED", function()
+	ns:Fire("ProvidersChanged")
+end)

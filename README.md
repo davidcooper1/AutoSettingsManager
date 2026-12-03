@@ -1,0 +1,30 @@
+# Auto Settings Manager
+
+A World of Warcraft addon that switches your **Edit Mode layout** and your **addon profiles** for you, based on rules you set up: your class, specialization, role, display resolution, aspect ratio, instance type and group type.
+
+Works on **Retail** and **Forever** (the `_Camelot.toc` flavor).
+
+## Using it
+
+Open **Options → AddOns → Auto Settings Manager**, or type `/asm`.
+
+- **New Rule** adds a rule. Each rule starts with **If**: choose a condition type, then a comparison and a value.
+- **+ AND** / **+ OR** next to a condition turns it into a group with another condition. Inside an AND group a condition only offers **+ OR** (and the other way round), which starts a nested group. When a group is down to one condition it turns back into a plain condition.
+- **Then** lists the actions the rule runs, in order:
+  - **Switch Edit Mode Layout** picks one of your Edit Mode layouts.
+  - **Switch Addon Profile** picks any addon that registers its settings with AceDB-3.0, and one of its profiles.
+- **Run Now** applies a rule's actions immediately, without checking its conditions.
+
+Rules are checked top to bottom, and every rule that matches runs. A rule is skipped when one of its required conditions conflicts with a condition that was already true in an earlier rule that ran (for example, `Class is Priest` rules out `Specialization is Rogue - Assassination`). When two matching rules change the same thing, the later rule wins.
+
+When rules match and something would change, the addon shows a dialog listing the changes and waits for you to choose **Apply** or **Not Now**. It won't ask again about the same situation until something changes. Nothing is changed during combat; changes wait until combat ends.
+
+`/asm check` re-checks your rules straight away.
+
+## Addon profiles
+
+Profiles are read live from the AceDB-3.0 library at runtime, so any loaded addon that uses AceDB profiles shows up automatically. If an action refers to an addon that is no longer installed, disabled, not loaded, or a profile that no longer exists, the rule is flagged in red in the settings page and in the change dialog, and that action is skipped.
+
+## Installing by hand
+
+Copy this folder into `World of Warcraft\_retail_\Interface\AddOns\AutoSettingsManager` (and/or `_forever_`).

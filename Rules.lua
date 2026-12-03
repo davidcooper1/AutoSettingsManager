@@ -1,0 +1,284 @@
+local _, ns = ...
+
+-- Rule shape (saved in AutoSettingsManagerDB.rules):
+--   { id, root = node, actions = { action, ... } }
+-- node:
+--   { kind = "empty" }
+--   { kind = "cond", type = "class", op = "is", value = "MAGE" }
+--   { kind = "group", logic = "AND" | "OR", children = { node, ... } }
+-- action:
+--   { kind = "editmode", layout = "Raid" }
+--   { kind = "addon", addon = "Plater", sv = "PlaterDB", addonTitle = "Plater", profile = "Raid" }
+
+local Rules = {}
+ns.Rules = Rules
+
+function Rules.Empty()
+	return { kind = "empty" }
+end
+
+function Rules.Condition(typeKey)
+	local t = ns.ConditionTypeByKey[typeKey]
+	return { kind = "cond", type = typeKey, op = t and t.ops[1] or "is", value = nil }
+end
+
+function Rules.Group(logic, children)
+	return { kind = "group", logic = logic, children = children or {} }
+end
+
+function Rules.NewRule()
+	return { id = ns:NewID(), root = Rules.Empty(), actions = {} }
+end
+
+-- Groups with one child collapse into that child; empty groups disappear.
+local function Normalize(node)
+	if node.kind ~= "group" then
+		return node
+	end
+	local kept = {}
+	for _, child in ipairs(node.children) do
+		local n = Normalize(child)
+		if n then
+			table.insert(kept, n)
+		end
+	end
+	node.children = kept
+	if #kept == 0 then
+		return nil
+	elseif #kept == 1 then
+		return kept[1]
+	end
+	return node
+end
+
+function Rules.Normalize(rule)
+	rule.root = Normalize(rule.root) or Rules.Empty()
+end
+
+-- Finds node in rule; returns parent group (or nil for root) and index.
+function Rules.Locate(rule, target)
+	local function walk(node, parent, index)
+		if node == target then
+			return true, parent, index
+		end
+		if node.kind == "group" then
+			for i, child in ipairs(node.children) do
+				local found, p, idx = walk(child, node, i)
+				if found then
+					return found, p, idx
+				end
+			end
+		end
+	end
+	local found, parent, index = walk(rule.root, nil, nil)
+	if found then
+		return parent, index
+	end
+end
+
+function Rules.Replace(rule, target, replacement)
+	local parent, index = Rules.Locate(rule, target)
+	if parent then
+		if replacement then
+			parent.children[index] = replacement
+		else
+			table.remove(parent.children, index)
+		end
+	elseif rule.root == target then
+		rule.root = replacement or Rules.Empty()
+	end
+	Rules.Normalize(rule)
+end
+
+-- The "+ AND" / "+ OR" buttons: a condition becomes a group with a new empty
+-- slot. Inside a group of the same logic we just add a sibling.
+function Rules.Extend(rule, target, logic)
+	local parent, index = Rules.Locate(rule, target)
+	if parent and parent.logic == logic then
+		table.insert(parent.children, index + 1, Rules.Empty())
+	else
+		Rules.Replace(rule, target, Rules.Group(logic, { target, Rules.Empty() }))
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- Evaluation
+-- ---------------------------------------------------------------------------
+local function EvalCondition(node, ctx)
+	if node.value == nil then
+		return nil
+	end
+	local current = ctx[node.type]
+	if node.type == "resolution" and node.op ~= "is" then
+		local cw, ch = ns.ParseResolution(current)
+		local w, h = ns.ParseResolution(node.value)
+		if not cw or not w then
+			return false
+		end
+		if node.op == "is at least" then
+			return cw >= w and ch >= h
+		end
+		return cw <= w and ch <= h
+	end
+	if node.op == "is not" then
+		return current ~= node.value
+	end
+	return current == node.value
+end
+
+-- Returns true, false, or nil when the rule isn't complete yet.
+function Rules.Eval(node, ctx)
+	if node.kind == "empty" then
+		return nil
+	elseif node.kind == "cond" then
+		return EvalCondition(node, ctx)
+	end
+	if #node.children == 0 then
+		return nil
+	end
+	local sawNil, sawTrue, sawFalse = false, false, false
+	for _, child in ipairs(node.children) do
+		local r = Rules.Eval(child, ctx)
+		if r == nil then
+			sawNil = true
+		elseif r then
+			sawTrue = true
+		else
+			sawFalse = true
+		end
+	end
+	if node.logic == "AND" then
+		if sawFalse then return false end
+		if sawNil then return nil end
+		return true
+	end
+	if sawTrue then return true end
+	if sawNil then return nil end
+	return false
+end
+
+-- Conditions a rule can't match without (reachable through AND groups only).
+local function Required(node, out)
+	if node.kind == "cond" then
+		table.insert(out, node)
+	elseif node.kind == "group" and node.logic == "AND" then
+		for _, child in ipairs(node.children) do
+			Required(child, out)
+		end
+	end
+	return out
+end
+
+local function TrueConditions(node, ctx, out)
+	if node.kind == "cond" then
+		if EvalCondition(node, ctx) == true then
+			table.insert(out, node)
+		end
+	elseif node.kind == "group" then
+		for _, child in ipairs(node.children) do
+			TrueConditions(child, ctx, out)
+		end
+	end
+	return out
+end
+
+-- Does fact (already true in an earlier rule) rule out requirement c?
+function Rules.Conflicts(fact, c)
+	if fact.value == nil or c.value == nil then
+		return false
+	end
+	local fIs, cIs = fact.op == "is", c.op == "is"
+	local fNot, cNot = fact.op == "is not", c.op == "is not"
+	if fact.type == c.type then
+		if fact.type == "resolution" and (not fIs or not cIs) then
+			return false
+		end
+		if fIs and cIs then return fact.value ~= c.value end
+		if fIs and cNot then return fact.value == c.value end
+		if fNot and cIs then return fact.value == c.value end
+		return false
+	end
+	-- Class vs specialization, in either direction.
+	local class, spec
+	if fact.type == "class" and c.type == "spec" then
+		class, spec = fact, c
+	elseif fact.type == "spec" and c.type == "class" then
+		class, spec = c, fact
+	else
+		return false
+	end
+	local specClass = ns.GetSpecClassFile(spec.value)
+	if not specClass or spec.op ~= "is" then
+		return false
+	end
+	if class.op == "is" then
+		return specClass ~= class.value
+	end
+	return specClass == class.value
+end
+
+function Rules.ConditionText(c)
+	local t = ns.ConditionTypeByKey[c.type]
+	return (t and t.label or c.type) .. " " .. c.op .. " " .. ns.FormatValue(c.type, c.value)
+end
+
+-- Evaluates every rule top to bottom.
+-- Returns statuses[i] = { state = "match"|"skip"|"nomatch"|"incomplete", reason }
+function Rules.EvaluateAll(rules, ctx)
+	local facts, statuses = {}, {}
+	for i, rule in ipairs(rules) do
+		local status
+		local required = Required(rule.root, {})
+		for _, f in ipairs(facts) do
+			for _, c in ipairs(required) do
+				if Rules.Conflicts(f.cond, c) then
+					status = {
+						state = "skip",
+						reason = Rules.ConditionText(c) .. " conflicts with " .. Rules.ConditionText(f.cond) .. " (Rule " .. f.ruleIndex .. ")",
+					}
+					break
+				end
+			end
+			if status then break end
+		end
+		if not status then
+			local result = Rules.Eval(rule.root, ctx)
+			if result == true then
+				status = { state = "match" }
+				for _, c in ipairs(TrueConditions(rule.root, ctx, {})) do
+					table.insert(facts, { cond = c, ruleIndex = i })
+				end
+			elseif result == false then
+				status = { state = "nomatch" }
+			else
+				status = { state = "incomplete" }
+			end
+		end
+		statuses[i] = status
+	end
+	return statuses
+end
+
+-- ---------------------------------------------------------------------------
+-- Actions
+-- ---------------------------------------------------------------------------
+function Rules.ActionTarget(action)
+	if action.kind == "editmode" then
+		return "editmode"
+	end
+	return "addon:" .. tostring(action.sv or action.addon)
+end
+
+function Rules.ActionLabel(action)
+	if action.kind == "editmode" then
+		return "Edit Mode layout", action.layout or "?"
+	end
+	return (action.addonTitle or action.addon or action.sv or "Addon") .. " profile", action.profile or "?"
+end
+
+function Rules.ActionProblem(action)
+	if action.kind == "editmode" then
+		return ns.EditMode:GetProblem(action)
+	end
+	return ns.AceDB:GetProblem(action)
+end

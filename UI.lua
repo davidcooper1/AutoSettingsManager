@@ -1,0 +1,671 @@
+local _, ns = ...
+
+local Rules = ns.Rules
+
+-- ---------------------------------------------------------------------------
+-- Layout constants
+-- ---------------------------------------------------------------------------
+local PAD = 12             -- inner padding of a rule card
+local LABEL_W = 40         -- width of the "If" / "Then" column
+local INDENT = 24          -- indent per nesting level
+local ROW_H = 30
+local JOIN_H = 18
+local CARD_GAP = 12
+
+local RAIL_COLORS = {
+	{ 1.00, 0.82, 0.00 },  -- gold
+	{ 0.24, 0.61, 1.00 },  -- blue
+	{ 0.70, 0.34, 0.94 },  -- purple
+	{ 0.12, 1.00, 0.00 },  -- green
+}
+
+local STATUS_TEXT = {
+	match = { "Match", "ff1eff00" },
+	skip = { "Skipped", "ffc77dff" },
+	nomatch = { "No match", "ff9d9d9d" },
+	incomplete = { "Incomplete", "ffff8000" },
+}
+
+local function TemplateExists(name)
+	if C_XMLUtil and C_XMLUtil.GetTemplateInfo then
+		return C_XMLUtil.GetTemplateInfo(name) ~= nil
+	end
+	return false
+end
+
+local DROPDOWN_TEMPLATE = TemplateExists("WowStyle1DropdownTemplate") and "WowStyle1DropdownTemplate" or "WowStyle2DropdownTemplate"
+local SCROLL_TEMPLATE = "UIPanelScrollFrameTemplate"
+local CLOSE_TEMPLATE = TemplateExists("UIPanelCloseButtonNoScripts") and "UIPanelCloseButtonNoScripts" or "UIPanelCloseButton"
+
+-- ---------------------------------------------------------------------------
+-- Tiny frame pool: everything on the page is rebuilt from the rules table, so
+-- widgets are recycled instead of created on every change.
+-- ---------------------------------------------------------------------------
+local function NewPool(create)
+	return { create = create, free = {}, used = {} }
+end
+
+local function Acquire(pool)
+	local obj = table.remove(pool.free) or pool.create()
+	table.insert(pool.used, obj)
+	obj:ClearAllPoints()
+	obj:Show()
+	return obj
+end
+
+local function ReleaseAll(pool)
+	for _, obj in ipairs(pool.used) do
+		obj:Hide()
+		obj:ClearAllPoints()
+		table.insert(pool.free, obj)
+	end
+	wipe(pool.used)
+end
+
+-- ---------------------------------------------------------------------------
+-- Panel
+-- ---------------------------------------------------------------------------
+local panel = CreateFrame("Frame")
+panel:Hide()
+ns.panel = panel
+
+local title = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightHuge")
+title:SetPoint("TOPLEFT", 7, -22)
+title:SetText(ns.TITLE)
+
+local newRuleButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+newRuleButton:SetSize(110, 22)
+newRuleButton:SetPoint("TOPRIGHT", -36, -16)
+newRuleButton:SetText("New Rule")
+
+local divider = panel:CreateTexture(nil, "ARTWORK")
+if not divider:SetAtlas("Options_HorizontalDivider", true) then
+	divider:SetColorTexture(1, 1, 1, 0.2)
+	divider:SetHeight(1)
+end
+divider:SetPoint("TOP", 0, -50)
+divider:SetPoint("LEFT", 0, 0)
+divider:SetPoint("RIGHT", -20, 0)
+
+local scroll = CreateFrame("ScrollFrame", nil, panel, SCROLL_TEMPLATE)
+scroll:SetPoint("TOPLEFT", 0, -58)
+scroll:SetPoint("BOTTOMRIGHT", -26, 4)
+
+local content = CreateFrame("Frame", nil, scroll)
+content:SetSize(1, 1)
+scroll:SetScrollChild(content)
+
+local emptyText = content:CreateFontString(nil, "ARTWORK", "GameFontDisableLarge")
+emptyText:SetPoint("TOP", scroll, "TOP", 0, -40)
+emptyText:SetWidth(420)
+emptyText:SetText("You haven't created any rules yet.\n\nClick |cffffd100New Rule|r to add one.")
+
+-- ---------------------------------------------------------------------------
+-- Widget pools
+-- ---------------------------------------------------------------------------
+local WIDGET_LEVEL_OFFSET = 5
+
+-- Card backgrounds are textures on the scroll child itself; a child frame
+-- would draw over the labels and guide lines that live on the scroll child.
+local bgPool = NewPool(function()
+	return content:CreateTexture(nil, "BACKGROUND", nil, -2)
+end)
+local headerBgPool = NewPool(function()
+	return content:CreateTexture(nil, "BACKGROUND", nil, 0)
+end)
+
+local textPool = NewPool(function()
+	return content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+end)
+
+local linePool = NewPool(function()
+	return content:CreateTexture(nil, "ARTWORK")
+end)
+
+-- Pooled buttons are reused for different jobs, so tooltips are data on the
+-- button rather than scripts that would stick to the next use.
+local function AddTooltipHooks(b)
+	b:HookScript("OnEnter", function(self)
+		if self.asmTooltip then
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(self.asmTooltip[1])
+			if self.asmTooltip[2] then
+				GameTooltip:AddLine(self.asmTooltip[2], 1, 1, 1, true)
+			end
+			GameTooltip:Show()
+		end
+	end)
+	b:HookScript("OnLeave", function(self)
+		if self.asmTooltip then
+			GameTooltip:Hide()
+		end
+	end)
+	return b
+end
+
+local buttonPool = NewPool(function()
+	return AddTooltipHooks(CreateFrame("Button", nil, content, "UIPanelButtonTemplate"))
+end)
+
+local closePool = NewPool(function()
+	local b = CreateFrame("Button", nil, content, CLOSE_TEMPLATE)
+	b:SetSize(24, 24)
+	return AddTooltipHooks(b)
+end)
+
+local function MakeArrow(direction)
+	local b = CreateFrame("Button", nil, content)
+	b:SetSize(24, 24)
+	local base = "Interface\\Buttons\\Arrow-" .. direction
+	b:SetNormalTexture(base .. "-Up")
+	b:SetPushedTexture(base .. "-Down")
+	b:SetDisabledTexture(base .. "-Disabled")
+	b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+	return b
+end
+local upPool = NewPool(function() return MakeArrow("Up") end)
+local downPool = NewPool(function() return MakeArrow("Down") end)
+
+local dropdownPool = NewPool(function()
+	return CreateFrame("DropdownButton", nil, content, DROPDOWN_TEMPLATE)
+end)
+
+local allPools = { bgPool, headerBgPool, textPool, linePool, buttonPool, closePool, upPool, downPool, dropdownPool }
+
+-- ---------------------------------------------------------------------------
+-- Helpers
+-- ---------------------------------------------------------------------------
+local Refresh
+
+local function Changed()
+	ns:RulesChanged()
+	-- Rebuild after the click that triggered it has finished (a menu may be
+	-- closing on one of the widgets about to be recycled).
+	C_Timer.After(0, Refresh)
+end
+
+local function Place(widget, x, y)
+	widget:SetPoint("TOPLEFT", content, "TOPLEFT", x, y)
+	widget:SetFrameLevel(content:GetFrameLevel() + WIDGET_LEVEL_OFFSET)
+end
+
+local function Text(x, y, text, font, width)
+	local fs = Acquire(textPool)
+	fs:SetFontObject(font or "GameFontNormal")
+	fs:SetText(text)
+	fs:SetJustifyH("LEFT")
+	fs:SetWidth(width or 0)
+	fs:SetPoint("TOPLEFT", content, "TOPLEFT", x, y)
+	return fs
+end
+
+local function Button(x, y, text, width, onClick, height)
+	local b = Acquire(buttonPool)
+	b:SetSize(width, height or 22)
+	b:SetText(text)
+	b:SetScript("OnClick", onClick)
+	b:Enable()
+	b.asmTooltip = nil
+	Place(b, x, y)
+	return b
+end
+
+local function Close(x, y, onClick, tooltip)
+	local b = Acquire(closePool)
+	b:SetScript("OnClick", onClick)
+	b.asmTooltip = { tooltip }
+	Place(b, x, y)
+	return b
+end
+
+local function Arrow(pool, x, y, enabled, onClick)
+	local b = Acquire(pool)
+	b:SetEnabled(enabled)
+	b:SetScript("OnClick", onClick)
+	Place(b, x, y)
+	return b
+end
+
+local function Rail(x, top, bottom, color)
+	local t = Acquire(linePool)
+	t:SetColorTexture(color[1], color[2], color[3], 0.85)
+	t:SetPoint("TOPLEFT", content, "TOPLEFT", x, top)
+	t:SetSize(2, top - bottom)
+	return t
+end
+
+local function HLine(x, y, width)
+	local t = Acquire(linePool)
+	t:SetColorTexture(1, 1, 1, 0.12)
+	t:SetPoint("TOPLEFT", content, "TOPLEFT", x, y)
+	t:SetSize(width, 1)
+	return t
+end
+
+-- options: list of { value, label, color }; selected: current value.
+local function Dropdown(x, y, width, options, selected, onSelect, defaultText)
+	local dd = Acquire(dropdownPool)
+	dd:SetWidth(width)
+	dd:SetDefaultText(defaultText or "Select...")
+	dd:SetupMenu(function(_, root)
+		if #options > 20 and root.SetScrollMode then
+			root:SetScrollMode(20 * 20)
+		end
+		for _, opt in ipairs(options) do
+			local label = opt.color and ns.Colorize(opt.label, opt.color) or opt.label
+			root:CreateRadio(label, function(value) return value == selected end, function(value)
+				onSelect(value)
+				Changed()
+			end, opt.value)
+		end
+	end)
+	Place(dd, x, y)
+	dd:GenerateMenu()
+	return dd
+end
+
+local function ColorFor(depth)
+	return RAIL_COLORS[(depth % #RAIL_COLORS) + 1]
+end
+
+-- ---------------------------------------------------------------------------
+-- Conditions
+-- ---------------------------------------------------------------------------
+local function TypeOptions()
+	local list = {}
+	for _, t in ipairs(ns.GetAvailableConditionTypes()) do
+		table.insert(list, { value = t.key, label = t.label, color = "ffffd100" })
+	end
+	return list
+end
+
+local function OpOptions(t)
+	local list = {}
+	for _, op in ipairs(t.ops) do
+		table.insert(list, { value = op, label = op })
+	end
+	return list
+end
+
+-- Draws one rule's condition tree; returns the new y.
+local function DrawConditions(rule, x0, y, width)
+	local function visit(node, parent, depth, rails)
+		local x = x0 + depth * INDENT
+		local rowTop = y
+		local function drawRails(height)
+			for i, color in ipairs(rails) do
+				Rail(x0 + (i - 1) * INDENT + 8, rowTop, rowTop - height, color)
+			end
+		end
+
+		if node.kind == "empty" then
+			drawRails(ROW_H)
+			local opts = TypeOptions()
+			Dropdown(x, y - 2, 220, opts, nil, function(key)
+				Rules.Replace(rule, node, Rules.Condition(key))
+			end, "Choose a condition...")
+			if parent then
+				Close(x + 226, y - 3, function()
+					Rules.Replace(rule, node, nil)
+					Changed()
+				end, "Remove")
+			end
+			y = y - ROW_H
+
+		elseif node.kind == "cond" then
+			drawRails(ROW_H)
+			local t = ns.ConditionTypeByKey[node.type]
+			local cx = x
+			Dropdown(cx, y - 2, 150, TypeOptions(), node.type, function(key)
+				Rules.Replace(rule, node, Rules.Condition(key))
+			end)
+			cx = cx + 156
+			Dropdown(cx, y - 2, 96, OpOptions(t), node.op, function(op)
+				node.op = op
+			end)
+			cx = cx + 102
+			local valueText
+			if node.value ~= nil and not ns.GetOption(node.type, node.value) then
+				valueText = "|cffff4040" .. tostring(node.value) .. "|r"
+			end
+			Dropdown(cx, y - 2, 170, t.options(), node.value, function(value)
+				node.value = value
+			end, valueText)
+			cx = cx + 176
+
+			local showAnd = not parent or parent.logic == "OR"
+			local showOr = not parent or parent.logic == "AND"
+			if showAnd then
+				Button(cx, y - 4, "+ AND", 58, function()
+					Rules.Extend(rule, node, "AND")
+					Changed()
+				end, 20)
+				cx = cx + 60
+			end
+			if showOr then
+				Button(cx, y - 4, "+ OR", 52, function()
+					Rules.Extend(rule, node, "OR")
+					Changed()
+				end, 20)
+				cx = cx + 54
+			end
+			Close(cx + 2, y - 3, function()
+				Rules.Replace(rule, node, nil)
+				Changed()
+			end, "Remove condition")
+			y = y - ROW_H
+
+		else -- group
+			drawRails(ROW_H)
+			local color = ColorFor(depth)
+			Rail(x + 2, y - 2, y - ROW_H + 2, color):SetWidth(3)
+			Dropdown(x + 10, y - 2, 210, {
+				{ value = "AND", label = "All of the following (AND)" },
+				{ value = "OR", label = "Any of the following (OR)" },
+			}, node.logic, function(logic)
+				node.logic = logic
+			end)
+			Close(x + 226, y - 3, function()
+				Rules.Replace(rule, node, nil)
+				Changed()
+			end, "Remove group")
+			y = y - ROW_H
+
+			local childRails = {}
+			for i, c in ipairs(rails) do childRails[i] = c end
+			table.insert(childRails, color)
+
+			for i, child in ipairs(node.children) do
+				if i > 1 then
+					rowTop = y
+					for k, c in ipairs(childRails) do
+						Rail(x0 + (k - 1) * INDENT + 8, rowTop, rowTop - JOIN_H, c)
+					end
+					local join = Text(x + INDENT + 2, y - 3, node.logic, "GameFontNormalSmall")
+					join:SetTextColor(color[1], color[2], color[3])
+					y = y - JOIN_H
+				end
+				visit(child, node, depth + 1, childRails)
+			end
+
+			rowTop = y
+			for k, c in ipairs(childRails) do
+				Rail(x0 + (k - 1) * INDENT + 8, rowTop, rowTop - ROW_H, c)
+			end
+			local add = Button(x + INDENT, y - 4, "+ " .. node.logic, 64, function()
+				table.insert(node.children, Rules.Empty())
+				Changed()
+			end, 20)
+			add.asmTooltip = { "Add a condition to this group" }
+			y = y - ROW_H
+		end
+	end
+	visit(rule.root, nil, 0, {})
+	return y
+end
+
+-- ---------------------------------------------------------------------------
+-- Actions
+-- ---------------------------------------------------------------------------
+local ACTION_KINDS = {
+	{ value = "editmode", label = "Switch Edit Mode Layout", color = "ffffd100" },
+	{ value = "addon", label = "Switch Addon Profile", color = "ffffd100" },
+}
+
+local function NewAction(kind)
+	if kind == "addon" then
+		return { kind = "addon" }
+	end
+	return { kind = "editmode" }
+end
+
+local function DrawActions(rule, x, y)
+	for j, action in ipairs(rule.actions) do
+		local num = Text(x, y - 7, j .. ".", "GameFontNormal")
+		num:SetWidth(18)
+		local cx = x + 20
+		Dropdown(cx, y - 2, 180, ACTION_KINDS, action.kind, function(kind)
+			if kind ~= action.kind then
+				rule.actions[j] = NewAction(kind)
+			end
+		end)
+		cx = cx + 186
+
+		if action.kind == "addon" then
+			local options, found = {}, false
+			for _, e in ipairs(ns.AceDB:GetDatabases()) do
+				table.insert(options, { value = e.key, label = e.title, entry = e })
+				if (action.sv and e.sv == action.sv) or (not action.sv and e.addon == action.addon) then
+					found = e.key
+				end
+			end
+			local missingText
+			if not found and (action.addon or action.sv) then
+				missingText = "|cffff4040" .. (action.addonTitle or action.addon or action.sv) .. "|r"
+			end
+			Dropdown(cx, y - 2, 160, options, found, function(key)
+				for _, opt in ipairs(options) do
+					if opt.value == key then
+						action.addon = opt.entry.addon
+						action.sv = opt.entry.sv
+						action.addonTitle = opt.entry.title
+						action.profile = nil
+					end
+				end
+			end, missingText or "Choose an addon...")
+			cx = cx + 166
+		end
+
+		Text(cx, y - 7, "to", "GameFontHighlightSmall")
+		cx = cx + 20
+
+		local valueOptions, selected, current = {}, nil, nil
+		if action.kind == "editmode" then
+			for _, l in ipairs(ns.EditMode:GetLayouts()) do
+				table.insert(valueOptions, { value = l.name, label = l.name })
+			end
+			current = action.layout
+		else
+			local entry = ns.AceDB:FindDatabase(action)
+			for _, p in ipairs(ns.AceDB:GetProfiles(entry)) do
+				table.insert(valueOptions, { value = p, label = p })
+			end
+			current = action.profile
+		end
+		for _, opt in ipairs(valueOptions) do
+			if opt.value == current then
+				selected = current
+			end
+		end
+		local valueDefault = current and not selected and ("|cffff4040" .. current .. "|r") or "Select..."
+		Dropdown(cx, y - 2, 150, valueOptions, selected, function(value)
+			if action.kind == "editmode" then
+				action.layout = value
+			else
+				action.profile = value
+			end
+		end, valueDefault)
+		cx = cx + 156
+
+		Close(cx, y - 3, function()
+			table.remove(rule.actions, j)
+			Changed()
+		end, "Remove action")
+		y = y - ROW_H
+
+		local problem = Rules.ActionProblem(action)
+		if problem and (action.addon or action.sv or action.layout or action.profile) then
+			local warn = Text(x + 20, y + 2, "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t " .. problem, "GameFontRedSmall", 520)
+			warn:SetWordWrap(true)
+			y = y - math.max(16, warn:GetStringHeight() + 4)
+		end
+	end
+	if #rule.actions == 0 then
+		Text(x, y - 4, "No actions yet. This rule won't change anything when it matches.", "GameFontDisableSmall")
+		y = y - 20
+	end
+	Button(x, y - 4, "Add Action", 110, function()
+		table.insert(rule.actions, NewAction("editmode"))
+		Changed()
+	end)
+	return y - 32
+end
+
+-- ---------------------------------------------------------------------------
+-- Rules
+-- ---------------------------------------------------------------------------
+StaticPopupDialogs.AUTOSETTINGSMANAGER_DELETE_RULE = {
+	text = "Delete Rule %s?",
+	button1 = DELETE or "Delete",
+	button2 = CANCEL or "Cancel",
+	OnAccept = function(_, rule)
+		local rules = ns:GetRules()
+		for i, r in ipairs(rules) do
+			if r == rule then
+				table.remove(rules, i)
+				break
+			end
+		end
+		Changed()
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	showAlert = true,
+	preferredIndex = 3,
+}
+
+local function DrawRule(rule, index, statuses, y, width)
+	local rules = ns:GetRules()
+	local status = statuses[index] or { state = "incomplete" }
+	local cardTop = y
+	local stateInfo = STATUS_TEXT[status.state]
+
+	-- Header
+	local ruleTitle = Text(PAD, y - 10, "Rule " .. index, "GameFontNormalLarge")
+	local statusText = Text(PAD + ruleTitle:GetStringWidth() + 12, y - 12, "|c" .. stateInfo[2] .. stateInfo[1] .. "|r", "GameFontHighlight")
+	local right = width - PAD
+	Close(right - 24, y - 5, function()
+		StaticPopup_Show("AUTOSETTINGSMANAGER_DELETE_RULE", index, nil, rule)
+	end, "Delete rule")
+	Arrow(downPool, right - 50, y - 5, index < #rules, function()
+		rules[index], rules[index + 1] = rules[index + 1], rules[index]
+		Changed()
+	end)
+	Arrow(upPool, right - 74, y - 5, index > 1, function()
+		rules[index], rules[index - 1] = rules[index - 1], rules[index]
+		Changed()
+	end)
+	local run = Button(right - 180, y - 6, "Run Now", 100, function()
+		ns:RunRule(rule)
+		C_Timer.After(0.2, Refresh)
+	end)
+	run.asmTooltip = { "Run Now", "Apply this rule's actions now, without checking its conditions." }
+	run:SetEnabled(#rule.actions > 0)
+	y = y - 34
+
+	if status.state == "skip" and status.reason then
+		local reason = Text(PAD, y - 4, status.reason, "GameFontDisableSmall", width - PAD * 2)
+		reason:SetWordWrap(true)
+		y = y - reason:GetStringHeight() - 6
+	end
+
+	-- If
+	y = y - 8
+	Text(PAD, y - 6, "If", "GameFontNormalLarge")
+	y = DrawConditions(rule, PAD + LABEL_W, y, width)
+
+	-- Then
+	y = y - 6
+	HLine(PAD, y, width - PAD * 2)
+	y = y - 8
+	Text(PAD, y - 4, "Then", "GameFontNormalLarge")
+	y = y - 28
+	y = DrawActions(rule, PAD + LABEL_W, y)
+
+	local height = cardTop - y
+	local bg = Acquire(bgPool)
+	bg:SetColorTexture(0, 0, 0, 0.3)
+	bg:SetPoint("TOPLEFT", content, "TOPLEFT", 0, cardTop)
+	bg:SetSize(width, height)
+	local header = Acquire(headerBgPool)
+	header:SetColorTexture(1, 1, 1, 0.06)
+	header:SetPoint("TOPLEFT", content, "TOPLEFT", 0, cardTop)
+	header:SetSize(width, 34)
+	local edgeColor = status.state == "match" and { 0.12, 1, 0 } or { 0.35, 0.35, 0.35 }
+	Rail(0, cardTop, y, edgeColor)
+	return y - CARD_GAP
+end
+
+function Refresh()
+	if not panel:IsVisible() or not ns.db then
+		return
+	end
+	for _, pool in ipairs(allPools) do
+		ReleaseAll(pool)
+	end
+	local width = math.max(scroll:GetWidth(), 300)
+	content:SetWidth(width)
+
+	local rules = ns:GetRules()
+	emptyText:SetShown(#rules == 0)
+	if #rules == 0 then
+		content:SetHeight(scroll:GetHeight())
+		return
+	end
+
+	local statuses = ns:GetStatuses()
+	local y = -4
+	for i, rule in ipairs(rules) do
+		y = DrawRule(rule, i, statuses, y, width)
+	end
+	content:SetHeight(-y + 8)
+end
+ns.RefreshUI = Refresh
+
+newRuleButton:SetScript("OnClick", function()
+	table.insert(ns:GetRules(), Rules.NewRule())
+	Changed()
+	C_Timer.After(0.05, function()
+		scroll:SetVerticalScroll(scroll:GetVerticalScrollRange())
+	end)
+end)
+
+panel:SetScript("OnShow", Refresh)
+scroll:HookScript("OnSizeChanged", function()
+	if panel:IsVisible() then
+		Refresh()
+	end
+end)
+
+local function RefreshIfShown()
+	if panel:IsVisible() then
+		Refresh()
+	end
+end
+ns:RegisterCallback("ProvidersChanged", RefreshIfShown)
+ns:RegisterCallback("StatusChanged", RefreshIfShown)
+ns:RegisterCallback("StateChanged", RefreshIfShown)
+
+-- ---------------------------------------------------------------------------
+-- Registration in the game's Settings window (Options > AddOns)
+-- ---------------------------------------------------------------------------
+ns:RegisterCallback("DatabaseReady", function()
+	if not Settings or not Settings.RegisterCanvasLayoutCategory then
+		return
+	end
+	local category = Settings.RegisterCanvasLayoutCategory(panel, ns.TITLE)
+	Settings.RegisterAddOnCategory(category)
+	ns.category = category
+	if SettingsPanel then
+		SettingsPanel:HookScript("OnHide", function()
+			ns:OnSettingsClosed()
+		end)
+	end
+end)
+
+function ns:OpenSettings()
+	if ns.category then
+		Settings.OpenToCategory(ns.category:GetID())
+	end
+end

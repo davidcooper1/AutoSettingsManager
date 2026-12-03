@@ -1,0 +1,123 @@
+local ADDON_NAME, ns = ...
+
+ns.ADDON_NAME = ADDON_NAME
+ns.TITLE = "Auto Settings Manager"
+ns.DB_VERSION = 1
+
+local eventFrame = CreateFrame("Frame")
+ns.eventFrame = eventFrame
+
+local handlers = {}
+
+-- Registers fn to run when event fires. Several modules may listen to one event.
+function ns:On(event, fn)
+	if not handlers[event] then
+		handlers[event] = {}
+		eventFrame:RegisterEvent(event)
+	end
+	table.insert(handlers[event], fn)
+end
+
+-- Like ns:On, for events that may not exist in every game flavor.
+function ns:OnOptional(event, fn)
+	if not handlers[event] then
+		if not pcall(eventFrame.RegisterEvent, eventFrame, event) then
+			return false
+		end
+		handlers[event] = {}
+	end
+	table.insert(handlers[event], fn)
+	return true
+end
+
+eventFrame:SetScript("OnEvent", function(_, event, ...)
+	local list = handlers[event]
+	if not list then
+		return
+	end
+	for _, fn in ipairs(list) do
+		local ok, err = pcall(fn, event, ...)
+		if not ok then
+			geterrorhandler()(err)
+		end
+	end
+end)
+
+-- Simple callback registry so the UI can refresh when data changes.
+local callbacks = {}
+function ns:RegisterCallback(name, fn)
+	callbacks[name] = callbacks[name] or {}
+	table.insert(callbacks[name], fn)
+end
+
+function ns:Fire(name, ...)
+	for _, fn in ipairs(callbacks[name] or {}) do
+		local ok, err = pcall(fn, ...)
+		if not ok then
+			geterrorhandler()(err)
+		end
+	end
+end
+
+function ns:Print(...)
+	print("|cffffd100" .. ns.TITLE .. ":|r", ...)
+end
+
+local idCounter = 0
+function ns:NewID()
+	idCounter = idCounter + 1
+	return string.format("%x%04x", time(), idCounter % 65536)
+end
+
+function ns.DeepCopy(value)
+	if type(value) ~= "table" then
+		return value
+	end
+	local copy = {}
+	for k, v in pairs(value) do
+		copy[k] = ns.DeepCopy(v)
+	end
+	return copy
+end
+
+local function MigrateDB(db)
+	db.version = db.version or ns.DB_VERSION
+	db.rules = db.rules or {}
+	db.options = db.options or {}
+	if db.options.promptOnMatch == nil then
+		db.options.promptOnMatch = true
+	end
+	return db
+end
+
+ns:On("ADDON_LOADED", function(_, name)
+	if name ~= ADDON_NAME then
+		return
+	end
+	AutoSettingsManagerDB = MigrateDB(AutoSettingsManagerDB or {})
+	ns.db = AutoSettingsManagerDB
+	ns:Fire("DatabaseReady")
+end)
+
+function ns:GetRules()
+	return ns.db and ns.db.rules or {}
+end
+
+function ns:RulesChanged()
+	ns:Fire("RulesChanged")
+end
+
+SLASH_AUTOSETTINGSMANAGER1 = "/asm"
+SLASH_AUTOSETTINGSMANAGER2 = "/autosettings"
+SlashCmdList.AUTOSETTINGSMANAGER = function(msg)
+	msg = strtrim(msg or ""):lower()
+	if msg == "check" or msg == "run" then
+		ns:Evaluate("manual")
+	else
+		ns:OpenSettings()
+	end
+end
+
+function AutoSettingsManager_OnAddonCompartmentClick()
+	ns:OpenSettings()
+end
