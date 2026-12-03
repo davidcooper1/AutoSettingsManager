@@ -400,12 +400,21 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 					Changed()
 				end
 			end)
-			-- Keep typing in the box after the menu is reopened.
+			-- Once the menu has laid out, fit the box to the space the list
+			-- actually has (narrower when the scroll bar is showing), keeping the
+			-- same margin on both sides; then keep typing in it.
 			C_Timer.After(0, function()
-				if box:IsVisible() then
-					box:SetFocus()
-					box:SetCursorPosition(#box:GetText())
+				if not box:IsVisible() then
+					return
 				end
+				local parent = box:GetParent()
+				local parentLeft, boxLeft = parent and parent:GetLeft(), box:GetLeft()
+				if parentLeft and boxLeft and parent:GetWidth() > 0 then
+					local margin = math.max(boxLeft - parentLeft, 0)
+					box:SetWidth(math.max(parent:GetWidth() - margin * 2, 60))
+				end
+				box:SetFocus()
+				box:SetCursorPosition(#box:GetText())
 			end)
 		end)
 		search:AddResetter(function(box)
