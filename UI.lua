@@ -688,10 +688,18 @@ end
 -- ---------------------------------------------------------------------------
 -- Conditions
 -- ---------------------------------------------------------------------------
-local function TypeOptions()
+-- Condition types that make no sense on a character rule: a character's
+-- class never changes.
+local NOT_FOR_CHARACTER = { class = true }
+
+-- current: the condition's type, kept in the list even when it would be left
+-- out, so an existing condition still shows what it is.
+local function TypeOptions(current)
 	local list = {}
 	for _, t in ipairs(ns.GetAvailableConditionTypes()) do
-		table.insert(list, { value = t.key, label = t.label, color = "ffffd100" })
+		if t.key == current or not (currentTab == TAB_CHARACTER and NOT_FOR_CHARACTER[t.key]) then
+			table.insert(list, { value = t.key, label = t.label, color = "ffffd100" })
+		end
 	end
 	return list
 end
@@ -733,7 +741,7 @@ local function DrawConditions(rule, x0, y, width)
 			drawRails(ROW_H)
 			local t = ns.ConditionTypeByKey[node.type]
 			local cx = x
-			Dropdown(cx, y - 2, 150, TypeOptions(), node.type, function(key)
+			Dropdown(cx, y - 2, 150, TypeOptions(node.type), node.type, function(key)
 				Rules.Replace(rule, node, Rules.Condition(key))
 			end)
 			cx = cx + 156
