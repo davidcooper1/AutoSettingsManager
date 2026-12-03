@@ -14,6 +14,8 @@ Open **Options → AddOns → Auto Settings Manager**, or type `/asm`.
   - **Switch Edit Mode Layout** picks one of your Edit Mode layouts.
   - **Switch Addon Profile** picks any addon that registers its settings with AceDB-3.0, and one of its profiles.
 - **Run Now** applies a rule's actions immediately, without checking its conditions.
+- **Save** stores your rules. Edits aren't stored or acted on until you press it, so nothing runs while you're still building rules. If you close the Settings window with unsaved changes you're asked whether to save or discard them.
+- When you save, a group inside a group with the same AND/OR is merged into its parent (`A AND (B AND C)` becomes `A AND B AND C`). Rules that were simplified are marked on the page.
 
 Rules are checked top to bottom, and every rule that matches runs. A rule is skipped when one of its required conditions conflicts with a condition that was already true in an earlier rule that ran (for example, `Class is Priest` rules out `Specialization is Rogue - Assassination`). When two matching rules change the same thing, the later rule wins.
 

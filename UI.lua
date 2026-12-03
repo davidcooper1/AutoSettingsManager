@@ -78,6 +78,39 @@ newRuleButton:SetSize(110, 22)
 newRuleButton:SetPoint("TOPRIGHT", -36, -16)
 newRuleButton:SetText("New Rule")
 
+local saveButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+saveButton:SetSize(96, 22)
+saveButton:SetPoint("RIGHT", newRuleButton, "LEFT", -4, 0)
+saveButton:SetText(SAVE or "Save")
+
+local saveStatus = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+saveStatus:SetPoint("RIGHT", saveButton, "LEFT", -10, 0)
+saveStatus:SetJustifyH("RIGHT")
+
+-- ---------------------------------------------------------------------------
+-- Draft: the page edits a copy of the saved rules. Nothing is stored or
+-- evaluated until Save is pressed.
+-- ---------------------------------------------------------------------------
+local draft, dirty = nil, false
+local simplified = {}   -- rule id -> groups merged by the last Save
+local lastSaveMessage
+
+local function Draft()
+	if not draft then
+		draft = ns.DeepCopy(ns:GetRules())
+	end
+	return draft
+end
+
+local function UpdateSaveState()
+	saveButton:SetEnabled(dirty)
+	if dirty then
+		saveStatus:SetText("|cffff8000Unsaved changes|r")
+	else
+		saveStatus:SetText(lastSaveMessage or "")
+	end
+end
+
 local divider = panel:CreateTexture(nil, "ARTWORK")
 if not divider:SetAtlas("Options_HorizontalDivider", true) then
 	divider:SetColorTexture(1, 1, 1, 0.2)
@@ -203,7 +236,10 @@ local allPools = { bgPool, headerBgPool, textPool, linePool, buttonPool, closePo
 local Refresh
 
 local function Changed()
-	ns:RulesChanged()
+	dirty = true
+	lastSaveMessage = nil
+	wipe(simplified)
+	UpdateSaveState()
 	-- Rebuild after the click that triggered it has finished (a menu may be
 	-- closing on one of the widgets about to be recycled).
 	C_Timer.After(0, Refresh)
@@ -549,7 +585,7 @@ StaticPopupDialogs.AUTOSETTINGSMANAGER_DELETE_RULE = {
 	button1 = DELETE or "Delete",
 	button2 = CANCEL or "Cancel",
 	OnAccept = function(_, rule)
-		local rules = ns:GetRules()
+		local rules = Draft()
 		for i, r in ipairs(rules) do
 			if r == rule then
 				table.remove(rules, i)
@@ -566,7 +602,7 @@ StaticPopupDialogs.AUTOSETTINGSMANAGER_DELETE_RULE = {
 }
 
 local function DrawRule(rule, index, statuses, y, width)
-	local rules = ns:GetRules()
+	local rules = Draft()
 	local status = statuses[index] or { state = "incomplete" }
 	local cardTop = y
 	local stateInfo = STATUS_TEXT[status.state]
@@ -593,6 +629,14 @@ local function DrawRule(rule, index, statuses, y, width)
 	run.asmTooltip = { "Run Now", "Apply this rule's actions now, without checking its conditions." }
 	run:SetEnabled(#rule.actions > 0)
 	y = y - 34
+
+	if simplified[rule.id] then
+		local n = simplified[rule.id]
+		local note = Text(PAD, y - 4, "Simplified on save: merged " .. n .. (n == 1 and " group" or " groups")
+			.. " into the group above it with the same AND/OR. The rule works exactly as before.", "GameFontNormalSmall", width - PAD * 2)
+		note:SetWordWrap(true)
+		y = y - note:GetStringHeight() - 6
+	end
 
 	if status.state == "skip" and status.reason then
 		local reason = Text(PAD, y - 4, status.reason, "GameFontDisableSmall", width - PAD * 2)
@@ -623,6 +667,9 @@ local function DrawRule(rule, index, statuses, y, width)
 	header:SetPoint("TOPLEFT", content, "TOPLEFT", 0, cardTop)
 	header:SetSize(width, 34)
 	local edgeColor = status.state == "match" and { 0.12, 1, 0 } or { 0.35, 0.35, 0.35 }
+	if simplified[rule.id] then
+		edgeColor = { 1, 0.82, 0 }
+	end
 	Rail(0, cardTop, y, edgeColor)
 	return y - CARD_GAP
 end
@@ -637,14 +684,16 @@ function Refresh()
 	local width = math.max(scroll:GetWidth(), 300)
 	content:SetWidth(width)
 
-	local rules = ns:GetRules()
+	local rules = Draft()
 	emptyText:SetShown(#rules == 0)
 	if #rules == 0 then
 		content:SetHeight(scroll:GetHeight())
 		return
 	end
 
-	local statuses = ns:GetStatuses()
+	-- Statuses show how the rules on screen (saved or not) would match the
+	-- current character; that's display only and runs nothing.
+	local statuses = Rules.EvaluateAll(rules, ns.GetContext())
 	local y = -4
 	for i, rule in ipairs(rules) do
 		y = DrawRule(rule, i, statuses, y, width)
@@ -653,15 +702,73 @@ function Refresh()
 end
 ns.RefreshUI = Refresh
 
+local function Save()
+	local merged = 0
+	wipe(simplified)
+	for _, rule in ipairs(Draft()) do
+		local n = Rules.Simplify(rule)
+		if n > 0 then
+			simplified[rule.id] = n
+			merged = merged + n
+		end
+	end
+	ns:SaveRules(ns.DeepCopy(Draft()))
+	dirty = false
+	if merged > 0 then
+		lastSaveMessage = "|cffffd100Saved. Simplified " .. merged .. (merged == 1 and " group" or " groups") .. " (marked below).|r"
+	else
+		lastSaveMessage = "|cff1eff00Saved.|r"
+	end
+	UpdateSaveState()
+	Refresh()
+end
+
+local function Discard()
+	draft = nil
+	dirty = false
+	lastSaveMessage = nil
+	wipe(simplified)
+	UpdateSaveState()
+end
+
+saveButton:SetScript("OnClick", Save)
+
 newRuleButton:SetScript("OnClick", function()
-	table.insert(ns:GetRules(), Rules.NewRule())
+	table.insert(Draft(), Rules.NewRule())
 	Changed()
 	C_Timer.After(0.05, function()
 		scroll:SetVerticalScroll(scroll:GetVerticalScrollRange())
 	end)
 end)
 
-panel:SetScript("OnShow", Refresh)
+panel:SetScript("OnShow", function()
+	if not dirty then
+		draft = nil   -- start from the saved rules
+		lastSaveMessage = nil
+		wipe(simplified)
+	end
+	UpdateSaveState()
+	Refresh()
+end)
+
+StaticPopupDialogs.AUTOSETTINGSMANAGER_UNSAVED = {
+	text = "You have unsaved changes to your " .. ns.TITLE .. " rules.",
+	button1 = SAVE or "Save",
+	button2 = "Discard",
+	OnAccept = function()
+		Save()
+	end,
+	OnCancel = function(_, _, reason)
+		if reason == "clicked" then
+			Discard()
+		end
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = false,
+	showAlert = true,
+	preferredIndex = 3,
+}
 scroll:HookScript("OnSizeChanged", function()
 	if panel:IsVisible() then
 		Refresh()
@@ -689,7 +796,9 @@ ns:RegisterCallback("DatabaseReady", function()
 	ns.category = category
 	if SettingsPanel then
 		SettingsPanel:HookScript("OnHide", function()
-			ns:OnSettingsClosed()
+			if dirty then
+				StaticPopup_Show("AUTOSETTINGSMANAGER_UNSAVED")
+			end
 		end)
 	end
 end)

@@ -55,6 +55,36 @@ function Rules.Normalize(rule)
 	rule.root = Normalize(rule.root) or Rules.Empty()
 end
 
+-- A group inside a group with the same AND/OR adds nothing:
+-- A AND (B AND C) is A AND B AND C. Merge such groups into their parent,
+-- keeping the conditions in place. Returns how many groups were merged.
+local function Flatten(node)
+	if node.kind ~= "group" then
+		return 0
+	end
+	local merged, kept = 0, {}
+	for _, child in ipairs(node.children) do
+		merged = merged + Flatten(child)
+		if child.kind == "group" and child.logic == node.logic then
+			for _, grandchild in ipairs(child.children) do
+				table.insert(kept, grandchild)
+			end
+			merged = merged + 1
+		else
+			table.insert(kept, child)
+		end
+	end
+	node.children = kept
+	return merged
+end
+
+function Rules.Simplify(rule)
+	Rules.Normalize(rule)
+	local merged = Flatten(rule.root)
+	Rules.Normalize(rule)
+	return merged
+end
+
 -- Finds node in rule; returns parent group (or nil for root) and index.
 function Rules.Locate(rule, target)
 	local function walk(node, parent, index)

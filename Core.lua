@@ -103,10 +103,6 @@ function ns:GetRules()
 	return ns.db and ns.db.rules or {}
 end
 
-function ns:RulesChanged()
-	ns:Fire("RulesChanged")
-end
-
 SLASH_AUTOSETTINGSMANAGER1 = "/asm"
 SLASH_AUTOSETTINGSMANAGER2 = "/autosettings"
 SlashCmdList.AUTOSETTINGSMANAGER = function(msg)

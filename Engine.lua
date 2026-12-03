@@ -224,17 +224,11 @@ ns:On("PLAYER_REGEN_ENABLED", function()
 	end
 end)
 
--- Rule edits don't prompt while the player is still editing; once the
--- Settings window closes, check again.
-local rulesEdited = false
-ns:RegisterCallback("RulesChanged", function()
-	rulesEdited = true
+-- Called by the Save button. Rules being edited are never evaluated; only
+-- saved rules are, so nothing runs while the player is still building them.
+function ns:SaveRules(rules)
+	ns.db.rules = rules
+	lastPromptKey = nil
 	ns:Fire("StatusChanged")
-end)
-
-function ns:OnSettingsClosed()
-	if rulesEdited then
-		rulesEdited = false
-		Schedule(0.5)
-	end
+	Schedule(0.5)
 end
