@@ -939,16 +939,16 @@ function Encounters:GetRaids()
 	return list
 end
 
-local function SafeName(unit)
-	local ok, name = pcall(UnitName, unit)
-	if not ok or name == nil then
+-- The target's name, straight from UnitName("target"), made comparable with
+-- the encounter and creature names from the journal. nil if there's no
+-- target or the name can't be used.
+local function TargetKey()
+	local name = UnitName("target")
+	if name == nil then
 		return nil
 	end
-	-- Names can be hidden from addons in some situations (secret values).
-	if issecretvalue and issecretvalue(name) then
-		return nil
-	end
-	return name
+	local ok, key = pcall(NameKey, name)
+	return ok and key or nil
 end
 
 -- What the player is at right now, for the Encounter Talents tab:
@@ -973,7 +973,7 @@ function Encounters:Current()
 		if UnitIsDead("target") then
 			return nil
 		end
-		local target = NameKey(SafeName("target"))
+		local target = TargetKey()
 		if not target then
 			return nil
 		end
@@ -1008,8 +1008,10 @@ end
 function Encounters:Debug()
 	local name, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
 	ns:Print(("Instance: %s (%s, id %s)"):format(tostring(name), tostring(instanceType), tostring(instanceID)))
-	local target = SafeName("target")
-	ns:Print("Target: " .. (UnitExists("target") and (target or "|cffff4040name hidden from addons|r") or "none")
+	local name = UnitName("target")
+	local ok, shown = pcall(tostring, name)
+	ns:Print("Target: " .. (UnitExists("target") and (ok and shown or "|cffff4040name can't be read|r") or "none")
+		.. " -> " .. tostring(TargetKey())
 		.. (InCombatLockdown() and " (in combat)" or ""))
 	local raids = self:GetRaids()
 	ns:Print(("Raids this season: %d"):format(#raids))
