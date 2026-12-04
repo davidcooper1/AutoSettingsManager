@@ -14,6 +14,11 @@ local function CurrentValue(action)
 		return ns.EditMode:GetActiveLayoutName()
 	elseif Rules.IsAddOnStateAction(action) then
 		return ns.AddOnState:IsEnabled(action.addon) and "Enabled" or "Disabled"
+	elseif action.kind == "talentbuild" then
+		if ns.Talents:IsActive(action) then
+			return select(2, Rules.ActionLabel(action))
+		end
+		return (ns.Talents:GetActiveName(action.specID))
 	elseif action.kind == "equipset" then
 		-- Two sets can hold the same gear; the target counts if it's equipped.
 		local set = ns.EquipSets:Find(action)
@@ -34,6 +39,8 @@ local function DesiredValue(action)
 	elseif action.kind == "equipset" then
 		local set = ns.EquipSets:Find(action)
 		return set and set.name
+	elseif action.kind == "talentbuild" then
+		return select(2, Rules.ActionLabel(action))
 	end
 	return action.profile
 end
@@ -57,6 +64,8 @@ function ns:BuildPlan(actionSources)
 		local problem = Rules.ActionProblem(action)
 		if problem then
 			table.insert(plan.problems, { label = label, text = problem, ruleIndex = src.ruleIndex })
+		elseif not Rules.ActionAppliesNow(action) then
+			-- e.g. a talent build for another spec: nothing to do here.
 		else
 			local current = CurrentValue(action)
 			if current ~= DesiredValue(action) then
@@ -146,7 +155,8 @@ function ns:ApplyPlan(plan)
 	end
 	for _, c in ipairs(plan.changes) do
 		local action = c.action
-		if not Rules.ActionProblem(action) and CurrentValue(action) ~= DesiredValue(action) then
+		if not Rules.ActionProblem(action) and Rules.ActionAppliesNow(action)
+			and CurrentValue(action) ~= DesiredValue(action) then
 			local ok
 			if action.kind == "editmode" then
 				ok = ns.EditMode:Apply(action)
@@ -154,6 +164,8 @@ function ns:ApplyPlan(plan)
 				ok = ns.AddOnState:Apply(action)
 			elseif action.kind == "equipset" then
 				ok = ns.EquipSets:Apply(action)
+			elseif action.kind == "talentbuild" then
+				ok = ns.Talents:Apply(action)
 			else
 				ok = ns.AceDB:Apply(action)
 			end
@@ -162,6 +174,8 @@ function ns:ApplyPlan(plan)
 					ns:Print(c.label .. " " .. c.to:lower() .. ".")
 				elseif action.kind == "equipset" then
 					ns:Print("Equipped " .. c.to .. ".")
+				elseif action.kind == "talentbuild" then
+					ns:Print("Talent build set to " .. c.to .. ".")
 				else
 					ns:Print(c.label .. " set to " .. c.to .. ".")
 				end

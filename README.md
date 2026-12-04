@@ -21,6 +21,7 @@ Open **Options → AddOns → Auto Settings Manager**, type `/asm`, or click the
   - **Switch Addon Profile** picks any addon that registers its settings with AceDB-3.0, and one of its profiles.
   - **Enable Addon** / **Disable Addon** turns an installed addon on or off for the current character, like the game's AddOn list. This takes effect after a UI reload, so after applying it the addon offers to reload for you.
   - **Run Action** runs one of the actions you've built on the Actions tab.
+  - **Set Talent Build** (character rules only) loads a saved talent build for one of the character's specs; it only does anything while you're in that spec. With Talent Loadout Manager installed, its builds are listed (along with Blizzard's); otherwise Blizzard's saved loadouts are. If a chosen Talent Loadout Manager build later goes missing, you're warned and the Blizzard build it was under is loaded instead.
   - **Equip Set** (character rules only) equips one of the character's Equipment Manager sets. The set is remembered by its ID, so renaming it doesn't break the rule.
 - **Run Now** applies a rule's actions immediately, without checking its conditions. Actions on the Actions tab have their own **Run Now** too.
 - **Save** stores your rules and actions. Edits aren't stored or acted on until you press it, so nothing runs while you're still building rules. If you close the Settings window with unsaved changes you can save them, discard them, or keep editing (Escape discards).

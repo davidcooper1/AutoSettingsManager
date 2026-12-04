@@ -424,6 +424,9 @@ function Rules.ActionTarget(action)
 		return "addonstate:" .. tostring(action.addon)
 	elseif action.kind == "equipset" then
 		return "equipset"
+	elseif action.kind == "talentbuild" then
+		-- One build per spec can be active.
+		return "talentbuild:" .. tostring(action.specID)
 	end
 	return "addon:" .. tostring(action.sv or action.addon)
 end
@@ -436,8 +439,31 @@ function Rules.ActionLabel(action)
 	elseif action.kind == "equipset" then
 		local set = ns.EquipSets:Find(action)
 		return "Equipment Set", set and set.name or action.setName or "?"
+	elseif action.kind == "talentbuild" then
+		local how, _, name = ns.Talents:Resolve(action)
+		name = name or action.name or "?"
+		if how == "fallback" then
+			name = name .. " (in place of " .. (action.name or "?") .. ")"
+		end
+		return "Talent Build", name
 	end
 	return (action.addonTitle or action.addon or action.sv or "Addon") .. " profile", action.profile or "?"
+end
+
+-- A note about an action that still works (shown in orange), or nil.
+function Rules.ActionWarning(action)
+	if action.kind == "talentbuild" then
+		return ns.Talents:GetWarning(action)
+	end
+end
+
+-- False when an action has nothing to do in the current situation (a talent
+-- build for a spec the character isn't in right now).
+function Rules.ActionAppliesNow(action)
+	if action.kind == "talentbuild" then
+		return ns.Talents:AppliesNow(action)
+	end
+	return true
 end
 
 function Rules.ActionProblem(action, actions)
@@ -455,6 +481,8 @@ function Rules.ActionProblem(action, actions)
 		return ns.AddOnState:GetProblem(action)
 	elseif action.kind == "equipset" then
 		return ns.EquipSets:GetProblem(action)
+	elseif action.kind == "talentbuild" then
+		return ns.Talents:GetProblem(action)
 	end
 	return ns.AceDB:GetProblem(action)
 end

@@ -878,6 +878,9 @@ end
 if ns.EquipSets:IsAvailable() then
 	table.insert(CHARACTER_RULE_KINDS, { value = "equipset", label = "Equip Set", color = "ffffd100" })
 end
+if ns.Talents:IsAvailable() then
+	table.insert(CHARACTER_RULE_KINDS, { value = "talentbuild", label = "Set Talent Build", color = "ffffd100" })
+end
 
 local function NewAction(kind, old)
 	-- Switching between Enable and Disable keeps the chosen addon.
@@ -942,6 +945,46 @@ local function DrawActions(list, x, y, kinds, emptyMessage)
 				action.actionId = id
 			end, defaultText)
 			cx = cx + 206
+		elseif action.kind == "talentbuild" then
+			-- Set Talent Build: every build of every spec, as "Spec: Build".
+			-- From Talent Loadout Manager when it's installed, else Blizzard's.
+			local options, found = {}, nil
+			local wanted = action.loadoutID and (tostring(action.specID) .. ":" .. tostring(action.loadoutID))
+			for _, spec in ipairs(ns.Talents:GetSpecs()) do
+				local icon = spec.icon and ("|T" .. spec.icon .. ":16:16|t") or nil
+				for _, build in ipairs(ns.Talents:GetBuilds(spec.id)) do
+					local key = tostring(spec.id) .. ":" .. tostring(build.id)
+					table.insert(options, {
+						value = key, label = spec.name .. ": " .. build.displayName, icon = icon,
+						spec = spec, build = build,
+					})
+					if key == wanted then
+						found = key
+					end
+				end
+			end
+			local defaultText = #options > 0 and "Choose a build..." or "No talent builds"
+			if action.loadoutID and not found then
+				-- Gone: the warning or problem line below says what happens.
+				defaultText = "|cffff8000" .. (action.name or "Missing build") .. "|r"
+			end
+			SearchDropdown(cx, y - 2, 260, options, found, function(key)
+				for _, opt in ipairs(options) do
+					if opt.value == key then
+						action.specID = opt.spec.id
+						action.loadoutID = opt.build.id
+						action.source = opt.build.source
+						action.name = opt.build.name
+						action.parentID = opt.build.parentID
+						action.parentName = nil
+						if opt.build.parentID and C_Traits then
+							local info = C_Traits.GetConfigInfo(opt.build.parentID)
+							action.parentName = info and info.name
+						end
+					end
+				end
+			end, defaultText)
+			cx = cx + 266
 		elseif action.kind == "equipset" then
 			-- Equip Set: one of this character's sets, shown with its icon.
 			-- The set's ID is stored, so renaming the set doesn't break the rule.
@@ -1024,10 +1067,19 @@ local function DrawActions(list, x, y, kinds, emptyMessage)
 		y = y - ROW_H
 
 		local problem = Rules.ActionProblem(action, DraftActions())
-		if problem and (action.addon or action.sv or action.layout or action.profile or action.actionId) then
+		if problem and (action.addon or action.sv or action.layout or action.profile or action.actionId
+			or action.setID or action.setName or action.loadoutID) then
 			local warn = Text(x + 20, y + 2, "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t " .. problem, "GameFontRedSmall", 520)
 			warn:SetWordWrap(true)
 			y = y - math.max(16, warn:GetStringHeight() + 4)
+		elseif not problem then
+			-- Still works, but not as picked (a missing build's fallback).
+			local note = Rules.ActionWarning(action)
+			if note then
+				local warn = Text(x + 20, y + 2, "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t |cffff8000" .. note .. "|r", "GameFontNormalSmall", 520)
+				warn:SetWordWrap(true)
+				y = y - math.max(16, warn:GetStringHeight() + 4)
+			end
 		end
 	end
 	if #list == 0 then

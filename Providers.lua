@@ -557,3 +557,262 @@ end)
 ns:OnOptional("PLAYER_EQUIPMENT_CHANGED", function()
 	ns:Fire("SettingsChanged")
 end)
+
+-- ---------------------------------------------------------------------------
+-- Talent builds (character rules only)
+--
+-- With Talent Loadout Manager (TLM) installed, builds come from its public
+-- API (TalentLoadoutManagerAPI), which includes its own saved builds as well
+-- as Blizzard's loadouts. Without it, Blizzard's saved loadouts are used.
+--
+-- An action stores:
+--   specID     the spec the build belongs to (it only applies in that spec)
+--   loadoutID  a TLM build ID ("C_...") or a Blizzard loadout (config) ID
+--   source     "tlm" for a TLM build, "blizzard" for a Blizzard loadout
+--   name       the build's name when picked, shown if it disappears
+--   parentID / parentName   for TLM builds: the Blizzard loadout the build is
+--              under, used instead if the TLM build is no longer available
+-- ---------------------------------------------------------------------------
+local Talents = {}
+ns.Talents = Talents
+
+local function TLM()
+	local api = _G.TalentLoadoutManagerAPI
+	if api and api.GlobalAPI and api.CharacterAPI then
+		return api
+	end
+end
+Talents.TLM = TLM
+
+function Talents:IsAvailable()
+	return C_ClassTalents ~= nil and C_ClassTalents.GetConfigIDsBySpecID ~= nil
+		and C_ClassTalents.LoadConfig ~= nil and C_Traits ~= nil
+end
+
+function Talents:UsingTLM()
+	return TLM() ~= nil
+end
+
+local function CurrentSpecID()
+	local index = GetSpecialization and GetSpecialization()
+	return index and GetSpecializationInfo(index) or nil
+end
+Talents.CurrentSpecID = CurrentSpecID
+
+local function SpecName(specID)
+	local _, name = GetSpecializationInfoByID(specID)
+	return name or ("Spec " .. tostring(specID))
+end
+
+local function BlizzardName(configID)
+	local info = configID and C_Traits.GetConfigInfo(configID)
+	return info and info.name
+end
+
+-- The player's specs: { id, name, icon }.
+function Talents:GetSpecs()
+	local list = {}
+	for i = 1, (GetNumSpecializations and GetNumSpecializations() or 0) do
+		local id, name, _, icon = GetSpecializationInfo(i)
+		if id then
+			table.insert(list, { id = id, name = name, icon = icon })
+		end
+	end
+	return list
+end
+
+-- Builds for one spec: { id, name, displayName, source, parentID }.
+function Talents:GetBuilds(specID)
+	local list = {}
+	local api = TLM()
+	if api then
+		local classID = select(3, UnitClass("player"))
+		for _, info in ipairs(api.GlobalAPI:GetLoadouts(specID, classID) or {}) do
+			-- Blizzard loadouts of this character are stored as Blizzard ones,
+			-- so they keep working if TLM is removed.
+			local blizzard = info.isBlizzardLoadout and info.playerIsOwner
+			table.insert(list, {
+				id = info.id,
+				name = info.name,
+				displayName = info.displayName or info.name,
+				source = blizzard and "blizzard" or "tlm",
+				parentID = not blizzard and info.parentMapping and info.parentMapping[0] or nil,
+			})
+		end
+	else
+		for _, configID in ipairs(C_ClassTalents.GetConfigIDsBySpecID(specID) or {}) do
+			local name = BlizzardName(configID)
+			if name then
+				table.insert(list, { id = configID, name = name, displayName = name, source = "blizzard" })
+			end
+		end
+	end
+	return list
+end
+
+-- Is the stored build still there?
+local function TLMBuildExists(action)
+	local api = TLM()
+	return api and api.GlobalAPI:GetLoadoutInfoByID(action.loadoutID) ~= nil
+end
+
+local function BlizzardBuildExists(configID, specID)
+	if not configID then
+		return false
+	end
+	for _, id in ipairs(C_ClassTalents.GetConfigIDsBySpecID(specID) or {}) do
+		if id == configID then
+			return true
+		end
+	end
+	return false
+end
+
+-- The parent Blizzard loadout of a TLM build: TLM's current answer if the
+-- build still exists there, otherwise the one stored when it was picked.
+local function ParentID(action)
+	local api = TLM()
+	if api then
+		local info = api.GlobalAPI:GetLoadoutInfoByID(action.loadoutID)
+		local parent = info and info.parentMapping and info.parentMapping[0]
+		if parent then
+			return parent
+		end
+	end
+	return action.parentID
+end
+
+-- What applying this action would load right now:
+--   "build", id, name        the chosen build
+--   "fallback", id, name     the chosen TLM build is gone; its parent instead
+--   nil                      nothing can be loaded
+function Talents:Resolve(action)
+	if not self:IsAvailable() or not action.loadoutID then
+		return nil
+	end
+	if action.source == "tlm" then
+		if TLMBuildExists(action) then
+			local info = TLM().GlobalAPI:GetLoadoutInfoByID(action.loadoutID)
+			return "build", action.loadoutID, info.name or action.name
+		end
+		local parent = ParentID(action)
+		if BlizzardBuildExists(parent, action.specID) then
+			return "fallback", parent, BlizzardName(parent) or action.parentName
+		end
+		return nil
+	end
+	if BlizzardBuildExists(action.loadoutID, action.specID) then
+		return "build", action.loadoutID, BlizzardName(action.loadoutID) or action.name
+	end
+	return nil
+end
+
+-- The action only does anything while the character is in its spec.
+function Talents:AppliesNow(action)
+	return action.specID ~= nil and action.specID == CurrentSpecID()
+end
+
+-- Name of the build that is active now.
+function Talents:GetActiveName(specID)
+	local api = TLM()
+	if api then
+		local id = api.CharacterAPI:GetActiveLoadoutID()
+		local info = id and api.GlobalAPI:GetLoadoutInfoByID(id)
+		if info then
+			return info.name, id
+		end
+	end
+	local configID = C_ClassTalents.GetLastSelectedSavedConfigID
+		and C_ClassTalents.GetLastSelectedSavedConfigID(specID or CurrentSpecID())
+	return BlizzardName(configID) or "None", configID
+end
+
+-- Is the build this action would load already active?
+function Talents:IsActive(action)
+	local _, id = self:Resolve(action)
+	if not id then
+		return false
+	end
+	local _, activeID = self:GetActiveName(action.specID)
+	return activeID == id
+end
+
+function Talents:GetProblem(action)
+	if not self:IsAvailable() then
+		return "Talent builds aren't available in this version of the game."
+	end
+	if not action.loadoutID then
+		return "No talent build selected."
+	end
+	if not self:Resolve(action) then
+		if action.source == "tlm" then
+			return "The talent build " .. (action.name or "") .. " is no longer in Talent Loadout Manager, and it has no Blizzard build to fall back to."
+		end
+		return "The talent build " .. (action.name or "") .. " no longer exists."
+	end
+end
+
+-- A warning that doesn't stop the action: the TLM build is gone, so its
+-- parent Blizzard build is used instead.
+function Talents:GetWarning(action)
+	if action.source ~= "tlm" or not action.loadoutID then
+		return nil
+	end
+	local how, _, name = self:Resolve(action)
+	if how == "fallback" then
+		local why = TLM() and "is no longer in Talent Loadout Manager" or "needs Talent Loadout Manager, which isn't loaded"
+		return "The talent build " .. (action.name or "") .. " " .. why .. ". Its parent build, " .. (name or "?") .. ", will be used instead."
+	end
+end
+
+function Talents:Apply(action)
+	if C_ClassTalents.CanChangeTalents then
+		local canChange, _, reason = C_ClassTalents.CanChangeTalents()
+		if not canChange then
+			ns:Print("Can't change talents right now" .. (reason and reason ~= "" and (": " .. reason) or "."))
+			return false
+		end
+	end
+	local how, id, name = self:Resolve(action)
+	if not how then
+		return false
+	end
+	if how == "fallback" then
+		ns:Print("|cffff8000Warning:|r " .. self:GetWarning(action))
+	end
+	local api = TLM()
+	if api then
+		return api.CharacterAPI:LoadLoadout(id, true) ~= false
+	end
+	local result = C_ClassTalents.LoadConfig(id, true)
+	local errorResult = Enum.LoadConfigResult and Enum.LoadConfigResult.Error or 0
+	local ok = result ~= errorResult
+	if ok and C_ClassTalents.UpdateLastSelectedSavedConfigID then
+		C_ClassTalents.UpdateLastSelectedSavedConfigID(action.specID, id)
+	end
+	return ok
+end
+
+-- Builds were added, removed or renamed; talents changed.
+ns:OnOptional("TRAIT_CONFIG_LIST_UPDATED", function()
+	ns:Fire("ProvidersChanged")
+end)
+ns:OnOptional("TRAIT_CONFIG_UPDATED", function()
+	ns:Fire("SettingsChanged")
+end)
+ns:OnOptional("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", function()
+	ns:Fire("ProvidersChanged")
+end)
+
+-- TLM's own change notifications.
+ns:On("PLAYER_LOGIN", function()
+	local api = TLM()
+	if api and api.RegisterCallback and api.Event then
+		api:RegisterCallback(api.Event.LoadoutListUpdated, function()
+			ns:Fire("ProvidersChanged")
+		end, Talents)
+		api:RegisterCallback(api.Event.CustomLoadoutApplied, function()
+			ns:Fire("SettingsChanged")
+		end, Talents)
+	end
+end)
