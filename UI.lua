@@ -177,7 +177,7 @@ local TAB_TEXT = {
 		empty = "You haven't created any rules for this character yet.\n\nClick |cffffd100New Rule|r to add one.",
 	},
 	[TAB_ENCOUNTER] = {
-		info = "Talent builds this character switches to for each dungeon and raid boss.",
+		info = "This character's talent builds for each dungeon and raid boss, per specialization.",
 		tooltip = "Mythic+: the build is loaded when you zone into the dungeon.\nRaid: the build is loaded when you target the boss while out of combat.\n\nThese run after your rules, so they win for talents.",
 		empty = "",
 	},
@@ -909,22 +909,26 @@ end
 -- Talent Loadout Manager when it's installed, else Blizzard's loadouts.
 -- current: a Set Talent Build action (or nil); onPick(build) gets the chosen
 -- { spec, build } or nil for "None" (only offered when allowNone).
-TalentBuildPicker = function(x, y, width, current, onPick, allowNone)
+-- onlySpec: list just that spec's builds (without the "Spec: " prefix).
+TalentBuildPicker = function(x, y, width, current, onPick, allowNone, onlySpec)
 	local options, found = {}, nil
 	if allowNone then
 		table.insert(options, { value = "none", label = "|cff808080None|r" })
 	end
 	local wanted = current and current.loadoutID and (tostring(current.specID) .. ":" .. tostring(current.loadoutID))
 	for _, spec in ipairs(ns.Talents:GetSpecs()) do
-		local icon = spec.icon and ("|T" .. spec.icon .. ":16:16|t") or nil
-		for _, build in ipairs(ns.Talents:GetBuilds(spec.id)) do
-			local key = tostring(spec.id) .. ":" .. tostring(build.id)
-			table.insert(options, {
-				value = key, label = spec.name .. ": " .. build.displayName, icon = icon,
-				spec = spec, build = build,
-			})
-			if key == wanted then
-				found = key
+		if not onlySpec or spec.id == onlySpec then
+			local icon = spec.icon and ("|T" .. spec.icon .. ":16:16|t") or nil
+			for _, build in ipairs(ns.Talents:GetBuilds(spec.id)) do
+				local key = tostring(spec.id) .. ":" .. tostring(build.id)
+				table.insert(options, {
+					value = key, label = onlySpec and build.displayName or (spec.name .. ": " .. build.displayName),
+					icon = not onlySpec and icon or nil,
+					spec = spec, build = build,
+				})
+				if key == wanted then
+					found = key
+				end
 			end
 		end
 	end
@@ -1331,11 +1335,45 @@ local function SectionHeader(text, y, width)
 	return y - 34
 end
 
+-- The spec shown on the Encounter Talents tab (nil: the current spec).
+local encounterSpec
+
+-- The draft's picks for one spec and kind ("dungeons" / "bosses"). Tables
+-- are only created when something is picked, and removed again when emptied,
+-- so clearing every pick counts as no change.
+local function EncounterList(specID, kind, create)
+	local bySpec = DraftEncounter().bySpec
+	local spec = bySpec[specID]
+	if not spec and create then
+		spec = { dungeons = {}, bosses = {} }
+		bySpec[specID] = spec
+	end
+	return spec and spec[kind]
+end
+
+local function SetEncounterPick(specID, kind, id, pick)
+	if pick then
+		local list = EncounterList(specID, kind, true)
+		list[id] = list[id] or {}
+		ns.Talents.Fill(list[id], pick)
+		return
+	end
+	local list = EncounterList(specID, kind)
+	if list then
+		list[id] = nil
+		local spec = DraftEncounter().bySpec[specID]
+		if not next(spec.dungeons) and not next(spec.bosses) then
+			DraftEncounter().bySpec[specID] = nil
+		end
+	end
+end
+
 -- One dungeon or boss: icon on the left; name over a talent build dropdown.
--- list: the draft's dungeons or bosses table; id: its key there.
-local function DrawEncounterEntry(list, id, name, icon, iconW, iconH, y, width)
+-- kind: "dungeons" or "bosses"; id: its key there.
+local function DrawEncounterEntry(specID, kind, id, name, icon, iconW, iconH, y, width)
 	local w = math.min(width - 12, 560)
-	local entry = list[id]
+	local list = EncounterList(specID, kind)
+	local entry = list and list[id]
 	local note
 	if entry then
 		note = Rules.ActionProblem(entry)
@@ -1366,19 +1404,30 @@ local function DrawEncounterEntry(list, id, name, icon, iconW, iconH, y, width)
 	local left = 14 + iconW + 10
 	Text(left, y - 8, name, "GameFontHighlight")
 	TalentBuildPicker(left - 4, y - 24, 300, entry, function(pick)
-		if pick then
-			list[id] = list[id] or {}
-			ns.Talents.Fill(list[id], pick)
-		else
-			list[id] = nil
-		end
-	end, true)
+		SetEncounterPick(specID, kind, id, pick)
+	end, true, specID)
 	return y - h - 6
 end
 
 local function DrawEncounterTab(width)
-	local data = DraftEncounter()
 	local y = -4
+
+	-- Specialization: each spec has its own picks. Defaults to the current one.
+	local specs, options = ns.Talents:GetSpecs(), {}
+	local valid = false
+	for _, spec in ipairs(specs) do
+		table.insert(options, { value = spec.id, label = spec.name, icon = spec.icon and ("|T" .. spec.icon .. ":16:16|t") })
+		valid = valid or spec.id == encounterSpec
+	end
+	if not valid then
+		encounterSpec = ns.Talents.CurrentSpecID() or (specs[1] and specs[1].id)
+	end
+	local specID = encounterSpec
+	Text(8, y - 6, "Specialization", "GameFontNormal")
+	Dropdown(110, y, 200, options, specID, function(id)
+		encounterSpec = id
+	end, "Choose a specialization")
+	y = y - 40
 
 	y = SectionHeader("Mythic+", y, width)
 	local dungeons = ns.Encounters:GetDungeons()
@@ -1387,7 +1436,7 @@ local function DrawEncounterTab(width)
 		y = y - 24
 	end
 	for _, d in ipairs(dungeons) do
-		y = DrawEncounterEntry(data.dungeons, d.id, d.name, d.icon, 42, 42, y, width)
+		y = DrawEncounterEntry(specID, "dungeons", d.id, d.name, d.icon, 42, 42, y, width)
 	end
 
 	y = SectionHeader("Raid", y - 10, width)
@@ -1402,7 +1451,7 @@ local function DrawEncounterTab(width)
 			end
 			for _, boss in ipairs(raid.bosses) do
 				-- Boss portraits are twice as wide as they are tall.
-				y = DrawEncounterEntry(data.bosses, boss.id, boss.name, boss.icon, 76, 38, y, width)
+				y = DrawEncounterEntry(specID, "bosses", boss.id, boss.name, boss.icon, 76, 38, y, width)
 			end
 		end
 	end
@@ -1545,6 +1594,7 @@ tabGroup:RegisterCallback(ButtonGroupBaseMixin.Event.Selected, function(_, _, in
 end, panel)
 
 panel:SetScript("OnShow", function()
+	encounterSpec = nil   -- the Encounter Talents tab starts on the current spec
 	if not IsDirty() then
 		draft = nil   -- start from the saved rules and actions
 		lastSaveMessage = nil

@@ -941,10 +941,10 @@ end
 function Encounters:Current()
 	local _, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
 	if instanceType == "party" then
-		local active = C_ChallengeMode and C_ChallengeMode.GetActiveChallengeMapID
-			and C_ChallengeMode.GetActiveChallengeMapID()
+		-- Talents can't be changed once a key has started, so only zoning in
+		-- (matching the dungeon's instance) matters.
 		for _, d in ipairs(self:GetDungeons()) do
-			if d.id == active or (d.mapID and d.mapID == instanceID) then
+			if d.mapID and d.mapID == instanceID then
 				return "dungeon", d.id
 			end
 		end
@@ -973,14 +973,16 @@ function Encounters:Current()
 end
 
 -- The saved talent build (a Set Talent Build action) for where the player
--- is now, or nil.
+-- is now, in the current spec, or nil.
 function Encounters:CurrentBuild()
 	local kind, id = self:Current()
 	local data = ns.GetEncounterTalents and ns:GetEncounterTalents()
 	if not kind or not data then
 		return nil
 	end
-	local list = kind == "dungeon" and data.dungeons or data.bosses
+	local specID = Talents.CurrentSpecID()
+	local spec = specID and data.bySpec and data.bySpec[specID]
+	local list = spec and (kind == "dungeon" and spec.dungeons or spec.bosses)
 	return list and list[id], kind .. ":" .. id
 end
 
