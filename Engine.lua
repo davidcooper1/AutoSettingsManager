@@ -343,9 +343,9 @@ ns:OnOptional("PLAYER_SPECIALIZATION_CHANGED", function(_, unit)
 	end
 end)
 
--- Raid entries of Encounter Talents react to targeting a boss. Nothing is
--- done in combat (talents can't change then), and only when this spec has
--- any boss picks, so target swapping costs next to nothing.
+-- Raid entries of Encounter Talents react to walking into a boss's area
+-- (the minimap's subzone). Nothing is done in combat (talents can't change
+-- then), and only when this spec has any boss picks.
 local function HasBossPicks()
 	local data = ns:GetEncounterTalents()
 	local specID = ns.Talents.CurrentSpecID()
@@ -353,14 +353,16 @@ local function HasBossPicks()
 	return spec ~= nil and next(spec.bosses) ~= nil
 end
 
-ns:On("PLAYER_TARGET_CHANGED", function()
-	if not ns.db or InCombatLockdown() then
-		return
-	end
-	if select(2, GetInstanceInfo()) == "raid" and HasBossPicks() then
-		Schedule(0.3)
-	end
-end)
+for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS" }) do
+	ns:OnOptional(event, function()
+		if not ns.db or InCombatLockdown() then
+			return
+		end
+		if select(2, GetInstanceInfo()) == "raid" and HasBossPicks() then
+			Schedule(0.5)
+		end
+	end)
+end
 
 ns:On("PLAYER_REGEN_ENABLED", function()
 	local pending = pendingAfterCombat
@@ -372,7 +374,7 @@ ns:On("PLAYER_REGEN_ENABLED", function()
 	elseif type(pending) == "table" then
 		ns:ApplyPlan(pending)
 	elseif ns.db and select(2, GetInstanceInfo()) == "raid" and HasBossPicks() then
-		-- Still targeting a boss now that combat is over?
+		-- Still in a boss's area now that combat is over?
 		Schedule(0.5)
 	end
 end)

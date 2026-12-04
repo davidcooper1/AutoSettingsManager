@@ -178,7 +178,7 @@ local TAB_TEXT = {
 	},
 	[TAB_ENCOUNTER] = {
 		info = "This character's talent builds for each dungeon and raid boss, per specialization.",
-		tooltip = "Mythic+: the build is loaded when you zone into the dungeon.\nRaid: the build is loaded when you target the boss while out of combat.\n\nThese run after your rules, so they win for talents.",
+		tooltip = "Mythic+: the build is loaded when you zone into the dungeon.\nRaid: the build is loaded when you walk into the boss's area (the name above the minimap) while out of combat. Each boss's area is learned the first time you pull it.\n\nThese run after your rules, so they win for talents.",
 		empty = "",
 	},
 	[TAB_ACTIONS] = {
@@ -1370,7 +1370,7 @@ end
 
 -- One dungeon or boss: icon on the left; name over a talent build dropdown.
 -- kind: "dungeons" or "bosses"; id: its key there.
-local function DrawEncounterEntry(specID, kind, id, name, icon, iconW, iconH, y, width)
+local function DrawEncounterEntry(specID, kind, id, name, icon, iconW, iconH, y, width, detail)
 	local w = math.min(width - 12, 560)
 	local list = EncounterList(specID, kind)
 	local entry = list and list[id]
@@ -1402,7 +1402,10 @@ local function DrawEncounterEntry(specID, kind, id, name, icon, iconW, iconH, y,
 	tex:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y - (ENTRY_H - iconH) / 2)
 
 	local left = 14 + iconW + 10
-	Text(left, y - 8, name, "GameFontHighlight")
+	local title = Text(left, y - 8, name, "GameFontHighlight")
+	if detail then
+		Text(left + title:GetStringWidth() + 10, y - 10, detail, "GameFontDisableSmall")
+	end
 	TalentBuildPicker(left - 4, y - 24, 300, entry, function(pick)
 		SetEncounterPick(specID, kind, id, pick)
 	end, true, specID)
@@ -1451,7 +1454,10 @@ local function DrawEncounterTab(width)
 			end
 			for _, boss in ipairs(raid.bosses) do
 				-- Boss portraits are twice as wide as they are tall.
-				y = DrawEncounterEntry(specID, "bosses", boss.id, boss.name, boss.icon, 76, 38, y, width)
+				-- Where the boss is recognised: its area, learned on the first pull.
+				local area = ns.Encounters:AreaForBoss(raid.mapID, boss.id)
+				local detail = area and ("Area: " .. area) or "Area learned when you first pull this boss"
+				y = DrawEncounterEntry(specID, "bosses", boss.id, boss.name, boss.icon, 76, 38, y, width, detail)
 			end
 		end
 	end

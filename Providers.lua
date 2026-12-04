@@ -923,8 +923,10 @@ function Encounters:GetRaids()
 				icon = icon or iconImage
 				c = c + 1
 			end
+			-- The ID ENCOUNTER_START reports for this boss.
+			local dungeonEncounterID = select(7, EJ_GetEncounterInfo(encounterID))
 			table.insert(raid.bosses, {
-				id = encounterID, name = bossName, names = names,
+				id = encounterID, name = bossName, names = names, encounterID = dungeonEncounterID,
 				icon = icon or "Interface\\EncounterJournal\\UI-EJ-BOSS-Default",
 			})
 			b = b + 1
@@ -939,22 +941,81 @@ function Encounters:GetRaids()
 	return list
 end
 
--- The target's name, straight from UnitName("target"), made comparable with
--- the encounter and creature names from the journal. nil if there's no
--- target or the name can't be used.
-local function TargetKey()
-	local name = UnitName("target")
-	if name == nil then
+-- The area shown above the minimap: the subzone, else the zone.
+local function AreaText()
+	local text = GetMinimapZoneText and GetMinimapZoneText()
+	if not text or text == "" then
+		text = GetSubZoneText and GetSubZoneText()
+	end
+	if text == "" then
 		return nil
 	end
-	local ok, key = pcall(NameKey, name)
-	return ok and key or nil
+	return text
+end
+
+-- Raid bosses are recognised by the area the player is in (the minimap's
+-- subzone text). Which area belongs to which boss is learned when a boss is
+-- pulled (ENCOUNTER_START) and kept for the account:
+--   db.bossAreas[instanceID][areaText] = journalEncounterID
+-- Until then, an area named like a boss counts as that boss's area.
+local function LearnedAreas(instanceID, create)
+	local db = ns.db
+	if not db then
+		return nil
+	end
+	db.bossAreas = db.bossAreas or {}
+	if create and not db.bossAreas[instanceID] then
+		db.bossAreas[instanceID] = {}
+	end
+	return db.bossAreas[instanceID]
+end
+
+local function RaidHere()
+	local _, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
+	if instanceType ~= "raid" then
+		return nil, instanceID
+	end
+	for _, raid in ipairs(Encounters:GetRaids()) do
+		if raid.mapID == instanceID then
+			return raid, instanceID
+		end
+	end
+	return nil, instanceID
+end
+
+-- The boss whose area the player is in: journalEncounterID and how it was
+-- found ("learned" or "name"), or nil.
+function Encounters:BossForArea(raid, instanceID, area)
+	if not raid or not area then
+		return nil
+	end
+	local learned = LearnedAreas(instanceID)
+	local id = learned and learned[area]
+	if id then
+		return id, "learned"
+	end
+	local key = NameKey(area)
+	for _, boss in ipairs(raid.bosses) do
+		if key and boss.names[key] then
+			return boss.id, "name"
+		end
+	end
+	return nil
+end
+
+-- The area learned for a boss (for the settings page), or nil.
+function Encounters:AreaForBoss(raidMapID, journalEncounterID)
+	local learned = LearnedAreas(raidMapID)
+	for area, id in pairs(learned or {}) do
+		if id == journalEncounterID then
+			return area
+		end
+	end
 end
 
 -- What the player is at right now, for the Encounter Talents tab:
 --   "dungeon", challengeMapID   inside one of the Mythic+ dungeons
---   "boss", journalEncounterID  out of combat, targeting one of the raid
---                               bosses, inside its raid
+--   "boss", journalEncounterID  out of combat, in a raid boss's area
 --   nil                         neither
 function Encounters:Current()
 	local _, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
@@ -967,62 +1028,34 @@ function Encounters:Current()
 			end
 		end
 	elseif instanceType == "raid" then
-		if InCombatLockdown() or UnitAffectingCombat("player") or not UnitExists("target") then
+		if InCombatLockdown() then
 			return nil
 		end
-		if UnitIsDead("target") then
-			return nil
-		end
-		local raid
-		for _, r in ipairs(self:GetRaids()) do
-			if r.mapID == instanceID then
-				raid = r
-			end
-		end
-		if not raid or #raid.bosses == 0 then
-			return nil
-		end
-		-- 1. By name, when the game lets addons read the target's name.
-		local target = TargetKey()
-		if target then
-			for _, boss in ipairs(raid.bosses) do
-				if boss.names[target] then
-					return "boss", boss.id, "name"
-				end
-			end
-			return nil
-		end
-		-- 2. Inside raids the game usually hides NPC names from addons. A
-		--    raid boss can still be recognised as one, so pick the boss it
-		--    must be: the raid's only boss, or else the first boss (in journal
-		--    order) not yet defeated this lockout.
-		if not self:IsBossTarget() then
-			return nil
-		end
-		if #raid.bosses == 1 then
-			return "boss", raid.bosses[1].id, "only boss"
-		end
-		local complete = C_EncounterJournal and C_EncounterJournal.IsEncounterComplete
-		for _, boss in ipairs(raid.bosses) do
-			if not (complete and complete(boss.id)) then
-				return "boss", boss.id, "next boss"
-			end
+		local raid = RaidHere()
+		local id, how = self:BossForArea(raid, instanceID, AreaText())
+		if id then
+			return "boss", id, how
 		end
 	end
 	return nil
 end
 
--- Is the target a raid boss? Uses only information the game doesn't hide.
-function Encounters:IsBossTarget()
-	if UnitIsBossMob and UnitIsBossMob("target") then
-		return true
+-- Learn the boss's area when it's pulled.
+ns:OnOptional("ENCOUNTER_START", function(_, encounterID)
+	local raid, instanceID = RaidHere()
+	local area = AreaText()
+	if not raid or not area then
+		return
 	end
-	local classification = UnitClassification and UnitClassification("target")
-	if classification == "worldboss" then
-		return true
+	for _, boss in ipairs(raid.bosses) do
+		local ok, same = pcall(function() return boss.encounterID == encounterID end)
+		if ok and same == true then
+			LearnedAreas(instanceID, true)[area] = boss.id
+			ns:Fire("ProvidersChanged")
+			return
+		end
 	end
-	return UnitLevel("target") == -1 and UnitCanAttack("player", "target")
-end
+end)
 
 -- The saved talent build (a Set Talent Build action) for where the player
 -- is now, in the current spec, or nil.
@@ -1042,18 +1075,18 @@ end
 function Encounters:Debug()
 	local name, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
 	ns:Print(("Instance: %s (%s, id %s)"):format(tostring(name), tostring(instanceType), tostring(instanceID)))
-	local name = UnitName("target")
-	local ok, shown = pcall(tostring, name)
-	ns:Print("Target: " .. (UnitExists("target") and (ok and shown or "|cffff4040name can't be read|r") or "none")
-		.. " -> " .. tostring(TargetKey())
-		.. (InCombatLockdown() and " (in combat)" or ""))
+	ns:Print("Area: " .. tostring(AreaText()) .. (InCombatLockdown() and " (in combat)" or ""))
 	local raids = self:GetRaids()
 	ns:Print(("Raids this season: %d"):format(#raids))
 	for _, raid in ipairs(raids) do
 		local here = raid.mapID == instanceID and " |cff1eff00<- here|r" or ""
 		ns:Print(("  %s (id %s, %d bosses)%s"):format(tostring(raid.name), tostring(raid.mapID), #raid.bosses, here))
+		if raid.mapID == instanceID then
+			for _, boss in ipairs(raid.bosses) do
+				ns:Print(("    %s: %s"):format(boss.name, self:AreaForBoss(raid.mapID, boss.id) or "area not learned yet"))
+			end
+		end
 	end
-	ns:Print("Target is a raid boss: " .. tostring(UnitExists("target") and self:IsBossTarget() or false))
 	local kind, id, how = self:Current()
 	ns:Print("Match: " .. (kind and (kind .. " " .. id .. (how and (" (by " .. how .. ")") or "")) or "none"))
 	local build = self:CurrentBuild()
