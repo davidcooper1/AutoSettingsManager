@@ -901,15 +901,20 @@ table.insert(RULE_KINDS, { value = "runaction", label = "Run Action", color = "f
 -- Character rules can also equip one of the character's Equipment Manager
 -- sets (account rules and actions are shared, and sets belong to one
 -- character).
-local CHARACTER_RULE_KINDS = {}
-for _, k in ipairs(RULE_KINDS) do
-	table.insert(CHARACTER_RULE_KINDS, k)
-end
-if ns.EquipSets:IsAvailable() then
-	table.insert(CHARACTER_RULE_KINDS, { value = "equipset", label = "Equip Set", color = "ffffd100" })
-end
-if ns.Talents:IsAvailable() then
-	table.insert(CHARACTER_RULE_KINDS, { value = "talentbuild", label = "Set Talent Build", color = "ffffd100" })
+local function CharacterRuleKinds()
+	local kinds = {}
+	for _, k in ipairs(RULE_KINDS) do
+		table.insert(kinds, k)
+	end
+	if ns.EquipSets:IsAvailable() then
+		table.insert(kinds, { value = "equipset", label = "Equip Set", color = "ffffd100" })
+	end
+	-- Worked out each time: in Forever it depends on dual specialization
+	-- being unlocked, which can change while playing.
+	if ns.Talents:CanOffer() then
+		table.insert(kinds, { value = "talentbuild", label = "Set Talent Build", color = "ffffd100" })
+	end
+	return kinds
 end
 
 -- A dropdown of every talent build of every spec, as "Spec: Build", from
@@ -1019,6 +1024,12 @@ local function DrawActions(list, x, y, kinds, emptyMessage)
 				action.actionId = id
 			end, defaultText)
 			cx = cx + 206
+		elseif action.kind == "talentbuild" and ns.IsForever then
+			-- Forever: switch between the dual specialization talent specs.
+			Dropdown(cx, y - 2, 200, ns.Talents:GetSpecGroups(), action.specGroup, function(group)
+				action.specGroup = group
+			end, "Choose a specialization")
+			cx = cx + 206
 		elseif action.kind == "talentbuild" then
 			TalentBuildPicker(cx, y - 2, 260, action, function(build)
 				ns.Talents.Fill(action, build)
@@ -1107,7 +1118,7 @@ local function DrawActions(list, x, y, kinds, emptyMessage)
 
 		local problem = Rules.ActionProblem(action, DraftActions())
 		if problem and (action.addon or action.sv or action.layout or action.profile or action.actionId
-			or action.setID or action.setName or action.loadoutID) then
+			or action.setID or action.setName or action.loadoutID or action.specGroup) then
 			local warn = Text(x + 20, y + 2, "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t " .. problem, "GameFontRedSmall", 520)
 			warn:SetWordWrap(true)
 			y = y - math.max(16, warn:GetStringHeight() + 4)
@@ -1210,7 +1221,7 @@ local function DrawRule(rules, index, status, label, y, width)
 	y = y - 8
 	Text(PAD, y - 4, "Then", "GameFontNormalLarge")
 	y = y - 28
-	local kinds = currentTab == TAB_CHARACTER and CHARACTER_RULE_KINDS or RULE_KINDS
+	local kinds = currentTab == TAB_CHARACTER and CharacterRuleKinds() or RULE_KINDS
 	y = DrawActions(rule.actions, PAD + LABEL_W, y, kinds, "No actions yet. This rule won't change anything when it matches.")
 
 	local height = cardTop - y

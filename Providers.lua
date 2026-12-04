@@ -809,6 +809,102 @@ function Talents:Apply(action)
 	return ok
 end
 
+-- Can the Set Talent Build action be offered on this character?
+function Talents:CanOffer()
+	return self:IsAvailable()
+end
+
+-- ---------------------------------------------------------------------------
+-- Forever: no saved loadouts; Set Talent Build switches between the two
+-- talent specializations of dual specialization (once it's unlocked).
+-- Such an action stores specGroup = 1 (primary) or 2 (secondary).
+-- ---------------------------------------------------------------------------
+local function DualSpecUnlocked()
+	return GetNumSpecGroups ~= nil and (GetNumSpecGroups() or 0) > 1
+end
+
+local function SpecGroupLabel(index)
+	if index == 1 then
+		return DUAL_SPEC_PRIMARY or "Primary"
+	elseif index == 2 then
+		return DUAL_SPEC_SECONDARY or "Secondary"
+	end
+end
+
+local function ActiveSpecGroup()
+	return C_SpecializationInfo and C_SpecializationInfo.GetActiveSpecGroup
+		and C_SpecializationInfo.GetActiveSpecGroup() or 1
+end
+
+if ns.IsForever then
+	function Talents:IsAvailable()
+		return GetNumSpecGroups ~= nil and C_SpecializationInfo ~= nil
+			and C_SpecializationInfo.SetActiveSpecGroup ~= nil
+	end
+
+	-- Only once dual specialization is unlocked.
+	function Talents:CanOffer()
+		return self:IsAvailable() and DualSpecUnlocked()
+	end
+
+	-- The two choices for the dropdown.
+	function Talents:GetSpecGroups()
+		return {
+			{ value = 1, label = SpecGroupLabel(1) },
+			{ value = 2, label = SpecGroupLabel(2) },
+		}
+	end
+
+	function Talents:Resolve(action)
+		if action.specGroup then
+			return "build", action.specGroup, SpecGroupLabel(action.specGroup)
+		end
+	end
+
+	function Talents:AppliesNow()
+		return true
+	end
+
+	function Talents:GetActiveName()
+		local group = ActiveSpecGroup()
+		return SpecGroupLabel(group), group
+	end
+
+	function Talents:IsActive(action)
+		return ActiveSpecGroup() == action.specGroup
+	end
+
+	function Talents:GetProblem(action)
+		if not self:IsAvailable() then
+			return "Talent specializations aren't available in this version of the game."
+		end
+		if not DualSpecUnlocked() then
+			return "Dual specialization isn't unlocked on this character."
+		end
+		if not action.specGroup then
+			return "No specialization selected."
+		end
+	end
+
+	function Talents:GetWarning()
+		return nil
+	end
+
+	function Talents:Apply(action)
+		if not action.specGroup or not DualSpecUnlocked() then
+			return false
+		end
+		C_SpecializationInfo.SetActiveSpecGroup(action.specGroup)
+		return true
+	end
+
+	-- Switched specialization (by hand or by this addon).
+	ns:OnOptional("ACTIVE_TALENT_GROUP_CHANGED", function()
+		ns:Fire("ProvidersChanged")
+		ns:Fire("SettingsChanged")
+	end)
+end
+
 -- Builds were added, removed or renamed; talents changed.
 ns:OnOptional("TRAIT_CONFIG_LIST_UPDATED", function()
 	ns:Fire("ProvidersChanged")
