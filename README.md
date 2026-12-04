@@ -49,3 +49,7 @@ Copy this folder into `World of Warcraft\_retail_\Interface\AddOns\AutoSettingsM
 ## Development and releases
 
 Work happens on the `dev` branch. Merging into `main` runs the **Draft release** workflow, which drafts a GitHub release tagged with the `## Version:` from `AutoSettingsManager.toc` (for example `v0.1.0`) and fills it with GitHub's generated changelog. Bump `## Version:` in both TOC files before merging; if the release for that version is already published, the workflow leaves it alone and warns instead. Drafts are published by hand from the Releases page.
+
+## License
+
+Released under the [MIT License](LICENSE).
