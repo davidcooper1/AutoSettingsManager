@@ -994,10 +994,22 @@ function Encounters:BossForArea(raid, instanceID, area)
 	if id then
 		return id, "learned"
 	end
+	-- Not learned yet: an area named after the boss, exactly ("Kith'ix")
+	-- or containing its name ("Kith'ix's Prison").
 	local key = NameKey(area)
+	if not key then
+		return nil
+	end
 	for _, boss in ipairs(raid.bosses) do
-		if key and boss.names[key] then
+		if boss.names[key] then
 			return boss.id, "name"
+		end
+	end
+	for _, boss in ipairs(raid.bosses) do
+		for name in pairs(boss.names) do
+			if #name >= 4 and key:find(name, 1, true) then
+				return boss.id, "name"
+			end
 		end
 	end
 	return nil
