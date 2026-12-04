@@ -29,7 +29,7 @@ Open **Options → AddOns → Auto Settings Manager**, type `/asm`, or click the
 
 **New Action** adds a named action made of steps, set up like a rule's Then block (every action type except Run Action). Use it from any rule with **Run Action**; when the rule runs, the action's steps are applied in order. Actions are shared by every character. If you delete an action that rules use, those rules are flagged; the usage count only includes the account rules and the current character's rules.
 
-Rules are checked top to bottom (account rules, then character rules), and every rule that matches runs. A rule is skipped when one of its required conditions conflicts with a condition that was already true in an earlier rule that ran (for example, `Class is Priest` rules out `Specialization is Rogue - Assassination`). When two matching rules change the same thing, the later rule wins.
+Rules are checked top to bottom (account rules, then character rules), and every rule that matches runs. A rule is skipped when conditions that were already true in an earlier rule that ran mean it can't match (for example, `Class is Priest` rules out `Specialization is Rogue - Assassination`). For an OR group, every option has to be ruled out. When two matching rules change the same thing, the later rule wins.
 
 When rules match and something would change, the addon shows a dialog listing the changes and waits for you to choose **Apply** or **Not Now**. It won't ask again about the same situation until something changes. Nothing is changed during combat; changes wait until combat ends.
 

@@ -216,15 +216,64 @@ function Rules.Eval(node, ctx)
 end
 
 -- Conditions a rule can't match without (reachable through AND groups only).
-local function Required(node, out)
+-- Is this part of a rule ruled out by facts (conditions already true in
+-- earlier matched rules)? Returns the facts responsible, or nil.
+--   a condition is ruled out when a fact conflicts with it;
+--   an AND group when any of its children is;
+--   an OR group only when every one of its children is.
+local function RuledOut(node, facts)
 	if node.kind == "cond" then
-		table.insert(out, node)
+		for _, f in ipairs(facts) do
+			if Rules.Conflicts(f.cond, node) then
+				return { f }
+			end
+		end
 	elseif node.kind == "group" and node.logic == "AND" then
 		for _, child in ipairs(node.children) do
-			Required(child, out)
+			local why = RuledOut(child, facts)
+			if why then
+				return why
+			end
+		end
+	elseif node.kind == "group" and node.logic == "OR" and #node.children > 0 then
+		local all = {}
+		for _, child in ipairs(node.children) do
+			local why = RuledOut(child, facts)
+			if not why then
+				return nil
+			end
+			for _, f in ipairs(why) do
+				table.insert(all, f)
+			end
+		end
+		return all
+	end
+	return nil
+end
+
+-- "Account Rule 2 matched on Class is Mage and Account Rule 3 matched on
+-- Role is Tank, so this rule can't match." Facts from one rule are joined:
+-- "Account Rule 2 matched on Class is Mage and Role is Tank".
+local function SkipReason(why, labels)
+	local order, byRule, seen = {}, {}, {}
+	for _, f in ipairs(why) do
+		local text = Rules.ConditionText(f.cond)
+		if not byRule[f.ruleIndex] then
+			byRule[f.ruleIndex] = {}
+			table.insert(order, f.ruleIndex)
+		end
+		local key = f.ruleIndex .. "\0" .. text
+		if not seen[key] then
+			seen[key] = true
+			table.insert(byRule[f.ruleIndex], text)
 		end
 	end
-	return out
+	local parts = {}
+	for _, index in ipairs(order) do
+		local name = labels and labels[index] or ("Rule " .. index)
+		table.insert(parts, name .. " matched on " .. table.concat(byRule[index], " and "))
+	end
+	return table.concat(parts, " and ") .. ", so this rule can't match."
 end
 
 local function TrueConditions(node, ctx, out)
@@ -287,21 +336,9 @@ function Rules.EvaluateAll(rules, ctx, labels)
 	local facts, statuses = {}, {}
 	for i, rule in ipairs(rules) do
 		local status
-		local required = Required(rule.root, {})
-		for _, f in ipairs(facts) do
-			for _, c in ipairs(required) do
-				if Rules.Conflicts(f.cond, c) then
-					status = {
-						state = "skip",
-						-- e.g. "Account Rule 2 matched on Class is Mage, so this rule can't match."
-						reason = (labels and labels[f.ruleIndex] or ("Rule " .. f.ruleIndex))
-							.. " matched on " .. Rules.ConditionText(f.cond)
-							.. ", so this rule can't match.",
-					}
-					break
-				end
-			end
-			if status then break end
+		local why = RuledOut(rule.root, facts)
+		if why then
+			status = { state = "skip", reason = SkipReason(why, labels) }
 		end
 		if not status then
 			local result = Rules.Eval(rule.root, ctx)
