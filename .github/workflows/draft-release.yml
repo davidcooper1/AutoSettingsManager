@@ -1,6 +1,6 @@
 # Drafts a GitHub release whenever main changes (for example, when dev is
 # merged into main). The tag is the "## Version:" from AutoSettingsManager.toc
-# (e.g. 1.0.0 -> v1.0.0) and the release notes are GitHub's generated
+# (e.g. 0.1.0 -> v0.1.0) and the release notes are GitHub's generated
 # changelog. The release stays a draft until you publish it on GitHub, which
 # is also when the tag is created.
 name: Draft release
