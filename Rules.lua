@@ -435,7 +435,7 @@ function Rules.ActionLabel(action)
 		return action.addonTitle or action.addon or "Addon", action.kind == "enableaddon" and "Enabled" or "Disabled"
 	elseif action.kind == "equipset" then
 		local set = ns.EquipSets:Find(action)
-		return "Equipment set", set and set.name or action.setName or "?"
+		return "Equipment Set", set and set.name or action.setName or "?"
 	end
 	return (action.addonTitle or action.addon or action.sv or "Addon") .. " profile", action.profile or "?"
 end
