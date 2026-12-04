@@ -846,6 +846,15 @@ ns.Encounters = Encounters
 
 local dungeonCache, raidCache
 
+-- Boss names are compared without case or punctuation, so "Lord X" and
+-- "Lord X," match.
+local function NameKey(name)
+	if type(name) ~= "string" then
+		return nil
+	end
+	return (name:lower():gsub("[%p%s]", ""))
+end
+
 function Encounters:GetDungeons()
 	if dungeonCache and #dungeonCache > 0 then
 		return dungeonCache
@@ -867,7 +876,8 @@ end
 -- Reads the Encounter Journal without leaving it changed: the selected tier
 -- is put back afterwards, so the journal still shows what the player chose.
 function Encounters:GetRaids()
-	if raidCache then
+	-- An empty list isn't kept: the journal's data may not be ready yet.
+	if raidCache and #raidCache > 0 then
 		return raidCache
 	end
 	local list = {}
@@ -891,7 +901,16 @@ function Encounters:GetRaids()
 			end
 			-- Names the boss can be targeted by: the encounter's name and
 			-- each of its creatures (councils have several).
-			local names = { [bossName] = true }
+			local names = {}
+			local function AddName(n)
+				local key = NameKey(n)
+				if key and key ~= "" then
+					names[key] = true
+				end
+			end
+			AddName(bossName)
+			-- "Name, the Title" is targeted as just "Name".
+			AddName(bossName and bossName:match("^([^,]+),"))
 			local icon
 			local c = 1
 			while EJ_GetCreatureInfo do
@@ -899,9 +918,8 @@ function Encounters:GetRaids()
 				if not creatureID then
 					break
 				end
-				if creatureName then
-					names[creatureName] = true
-				end
+				AddName(creatureName)
+				AddName(creatureName and creatureName:match("^([^,]+),"))
 				icon = icon or iconImage
 				c = c + 1
 			end
@@ -955,7 +973,7 @@ function Encounters:Current()
 		if UnitIsDead("target") then
 			return nil
 		end
-		local target = SafeName("target")
+		local target = NameKey(SafeName("target"))
 		if not target then
 			return nil
 		end
@@ -984,6 +1002,25 @@ function Encounters:CurrentBuild()
 	local spec = specID and data.bySpec and data.bySpec[specID]
 	local list = spec and (kind == "dungeon" and spec.dungeons or spec.bosses)
 	return list and list[id], kind .. ":" .. id
+end
+
+-- /asm debug: what the boss and dungeon checks see right now.
+function Encounters:Debug()
+	local name, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
+	ns:Print(("Instance: %s (%s, id %s)"):format(tostring(name), tostring(instanceType), tostring(instanceID)))
+	local target = SafeName("target")
+	ns:Print("Target: " .. (UnitExists("target") and (target or "|cffff4040name hidden from addons|r") or "none")
+		.. (InCombatLockdown() and " (in combat)" or ""))
+	local raids = self:GetRaids()
+	ns:Print(("Raids this season: %d"):format(#raids))
+	for _, raid in ipairs(raids) do
+		local here = raid.mapID == instanceID and " |cff1eff00<- here|r" or ""
+		ns:Print(("  %s (id %s, %d bosses)%s"):format(tostring(raid.name), tostring(raid.mapID), #raid.bosses, here))
+	end
+	local kind, id = self:Current()
+	ns:Print("Match: " .. (kind and (kind .. " " .. id) or "none"))
+	local build = self:CurrentBuild()
+	ns:Print("Build for this spec: " .. (build and (build.name or "?") or "none"))
 end
 
 -- Season data can arrive after login.
