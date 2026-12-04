@@ -45,3 +45,7 @@ Profiles are read live from the AceDB-3.0 library at runtime, so any loaded addo
 ## Installing by hand
 
 Copy this folder into `World of Warcraft\_retail_\Interface\AddOns\AutoSettingsManager` (and/or `_forever_`).
+
+## Development and releases
+
+Work happens on the `dev` branch. Merging into `main` runs the **Draft release** workflow, which drafts a GitHub release tagged with the `## Version:` from `AutoSettingsManager.toc` (for example `v1.0.0`) and fills it with GitHub's generated changelog. Bump `## Version:` in both TOC files before merging; if the release for that version is already published, the workflow leaves it alone and warns instead. Drafts are published by hand from the Releases page.
