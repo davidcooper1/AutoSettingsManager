@@ -21,17 +21,11 @@ local function MinimapDB()
 	return m
 end
 
+-- Only ever opens Settings. Closing it from here (a second click) ran the
+-- game's close code from addon code, which then reopens the game menu and is
+-- blocked ("AutoSettingsManager tried to call a protected function").
 local function OnClick()
-	if SettingsPanel and SettingsPanel:IsShown() and ns.panel:IsVisible() then
-		-- Second click closes Settings again, like the game's own buttons.
-		if SettingsPanel.Close then
-			SettingsPanel:Close(true)
-		else
-			HideUIPanel(SettingsPanel)
-		end
-	else
-		ns:OpenSettings()
-	end
+	ns:OpenSettings()
 end
 
 local function FillTooltip(tooltip)
