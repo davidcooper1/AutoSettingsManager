@@ -97,8 +97,8 @@ divider:SetPoint("RIGHT", -20, 0)
 -- window uses for its own Game / AddOns tabs.
 -- ---------------------------------------------------------------------------
 -- Account Rules and Character Rules are the same page drawn from different
--- lists; Actions is its own page.
-local TAB_ACCOUNT, TAB_CHARACTER, TAB_ACTIONS = 1, 2, 3
+-- lists; Encounter Talents and Actions are pages of their own.
+local TAB_ACCOUNT, TAB_CHARACTER, TAB_ENCOUNTER, TAB_ACTIONS = 1, 2, 3, 4
 local currentTab = TAB_ACCOUNT
 
 local function IsRulesTab(tab)
@@ -118,9 +118,11 @@ local accountTab = MakeTab("Account Rules")
 accountTab:SetPoint("TOPLEFT", 6, -54)
 local characterTab = MakeTab("Character Rules")
 characterTab:SetPoint("TOPLEFT", accountTab, "TOPRIGHT", 5, 0)
+local encounterTab = MakeTab("Encounter Talents")
+encounterTab:SetPoint("TOPLEFT", characterTab, "TOPRIGHT", 5, 0)
 local actionsTab = MakeTab("Actions")
-actionsTab:SetPoint("TOPLEFT", characterTab, "TOPRIGHT", 5, 0)
-local tabs = { accountTab, characterTab, actionsTab }
+actionsTab:SetPoint("TOPLEFT", encounterTab, "TOPRIGHT", 5, 0)
+local tabs = { accountTab, characterTab, encounterTab, actionsTab }
 
 -- The tab body: a bordered inset the tabs sit on, the same way the Settings
 -- window's Game / AddOns tabs sit on its inner frame.
@@ -174,6 +176,11 @@ local TAB_TEXT = {
 		tooltip = RULES_ORDER,
 		empty = "You haven't created any rules for this character yet.\n\nClick |cffffd100New Rule|r to add one.",
 	},
+	[TAB_ENCOUNTER] = {
+		info = "Talent builds this character switches to for each dungeon and raid boss.",
+		tooltip = "Mythic+: the build is loaded when you zone into the dungeon.\nRaid: the build is loaded when you target the boss while out of combat.\n\nThese run after your rules, so they win for talents.",
+		empty = "",
+	},
 	[TAB_ACTIONS] = {
 		info = "Name a set of changes once, then use it in any rule with Run Action.",
 		empty = "You haven't created any actions yet.\n\nClick |cffffd100New Action|r to add one.",
@@ -203,7 +210,7 @@ end
 -- stored or evaluated until Save is pressed; Save saves every tab.
 -- ---------------------------------------------------------------------------
 local draft = nil
-local dirtyTabs = { [TAB_ACCOUNT] = false, [TAB_CHARACTER] = false, [TAB_ACTIONS] = false }
+local dirtyTabs = { [TAB_ACCOUNT] = false, [TAB_CHARACTER] = false, [TAB_ENCOUNTER] = false, [TAB_ACTIONS] = false }
 local simplified = {}   -- rule id -> groups merged by the last Save
 local lastSaveMessage
 
@@ -212,6 +219,7 @@ local function EnsureDraft()
 		draft = {
 			[TAB_ACCOUNT] = ns.DeepCopy(ns:GetRules()),
 			[TAB_CHARACTER] = ns.DeepCopy(ns:GetCharacterRules()),
+			encounter = ns.DeepCopy(ns:GetEncounterTalents()),
 			actions = ns.DeepCopy(ns:GetActions()),
 		}
 	end
@@ -227,8 +235,17 @@ local function DraftActions()
 	return EnsureDraft().actions
 end
 
+local function DraftEncounter()
+	return EnsureDraft().encounter
+end
+
 local function IsDirty()
-	return dirtyTabs[TAB_ACCOUNT] or dirtyTabs[TAB_CHARACTER] or dirtyTabs[TAB_ACTIONS]
+	for _, dirty in pairs(dirtyTabs) do
+		if dirty then
+			return true
+		end
+	end
+	return false
 end
 
 local function UpdateSaveState()
@@ -283,6 +300,10 @@ local textPool = NewPool(function()
 end)
 
 local linePool = NewPool(function()
+	return content:CreateTexture(nil, "ARTWORK")
+end)
+
+local iconPool = NewPool(function()
 	return content:CreateTexture(nil, "ARTWORK")
 end)
 
@@ -396,12 +417,13 @@ local editPool = NewPool(function()
 	return box
 end)
 
-local allPools = { bgPool, headerBgPool, textPool, linePool, buttonPool, closePool, upPool, downPool, dropdownPool, editPool }
+local allPools = { bgPool, headerBgPool, textPool, linePool, iconPool, buttonPool, closePool, upPool, downPool, dropdownPool, editPool }
 
 -- ---------------------------------------------------------------------------
 -- Helpers
 -- ---------------------------------------------------------------------------
 local Refresh
+local TalentBuildPicker
 
 -- Marks the visible tab as changed. Without rebuild, only the save state is
 -- updated (used while typing in a name field so it keeps focus).
@@ -411,6 +433,7 @@ local function RecheckDirty()
 	local d = EnsureDraft()
 	dirtyTabs[TAB_ACCOUNT] = not ns.DeepEqual(d[TAB_ACCOUNT], ns:GetRules())
 	dirtyTabs[TAB_CHARACTER] = not ns.DeepEqual(d[TAB_CHARACTER], ns:GetCharacterRules())
+	dirtyTabs[TAB_ENCOUNTER] = not ns.DeepEqual(d.encounter, ns:GetEncounterTalents())
 	dirtyTabs[TAB_ACTIONS] = not ns.DeepEqual(d.actions, ns:GetActions())
 end
 
@@ -665,7 +688,7 @@ local function SearchDropdown(x, y, width, options, selected, onSelect, defaultT
 		root:CreateDivider()
 
 		if #matches == 0 then
-			root:CreateTitle("|cff9d9d9dNo matching addons|r")
+			root:CreateTitle("|cff9d9d9dNo matches|r")
 		end
 		for _, opt in ipairs(matches) do
 			local label = opt.color and ns.Colorize(opt.label, opt.color) or opt.label
@@ -882,6 +905,46 @@ if ns.Talents:IsAvailable() then
 	table.insert(CHARACTER_RULE_KINDS, { value = "talentbuild", label = "Set Talent Build", color = "ffffd100" })
 end
 
+-- A dropdown of every talent build of every spec, as "Spec: Build", from
+-- Talent Loadout Manager when it's installed, else Blizzard's loadouts.
+-- current: a Set Talent Build action (or nil); onPick(build) gets the chosen
+-- { spec, build } or nil for "None" (only offered when allowNone).
+TalentBuildPicker = function(x, y, width, current, onPick, allowNone)
+	local options, found = {}, nil
+	if allowNone then
+		table.insert(options, { value = "none", label = "|cff808080None|r" })
+	end
+	local wanted = current and current.loadoutID and (tostring(current.specID) .. ":" .. tostring(current.loadoutID))
+	for _, spec in ipairs(ns.Talents:GetSpecs()) do
+		local icon = spec.icon and ("|T" .. spec.icon .. ":16:16|t") or nil
+		for _, build in ipairs(ns.Talents:GetBuilds(spec.id)) do
+			local key = tostring(spec.id) .. ":" .. tostring(build.id)
+			table.insert(options, {
+				value = key, label = spec.name .. ": " .. build.displayName, icon = icon,
+				spec = spec, build = build,
+			})
+			if key == wanted then
+				found = key
+			end
+		end
+	end
+	if allowNone and not wanted then
+		found = "none"
+	end
+	local defaultText = #options > 0 and "Choose a build..." or "No talent builds"
+	if wanted and not found then
+		-- Gone: the warning or problem line says what happens.
+		defaultText = "|cffff8000" .. (current.name or "Missing build") .. "|r"
+	end
+	return SearchDropdown(x, y, width, options, found, function(key)
+		for _, opt in ipairs(options) do
+			if opt.value == key then
+				onPick(opt.build and opt or nil)
+			end
+		end
+	end, defaultText)
+end
+
 local function NewAction(kind, old)
 	-- Switching between Enable and Disable keeps the chosen addon.
 	if Rules.IsAddOnStateAction({ kind = kind }) and old and Rules.IsAddOnStateAction(old) then
@@ -946,44 +1009,9 @@ local function DrawActions(list, x, y, kinds, emptyMessage)
 			end, defaultText)
 			cx = cx + 206
 		elseif action.kind == "talentbuild" then
-			-- Set Talent Build: every build of every spec, as "Spec: Build".
-			-- From Talent Loadout Manager when it's installed, else Blizzard's.
-			local options, found = {}, nil
-			local wanted = action.loadoutID and (tostring(action.specID) .. ":" .. tostring(action.loadoutID))
-			for _, spec in ipairs(ns.Talents:GetSpecs()) do
-				local icon = spec.icon and ("|T" .. spec.icon .. ":16:16|t") or nil
-				for _, build in ipairs(ns.Talents:GetBuilds(spec.id)) do
-					local key = tostring(spec.id) .. ":" .. tostring(build.id)
-					table.insert(options, {
-						value = key, label = spec.name .. ": " .. build.displayName, icon = icon,
-						spec = spec, build = build,
-					})
-					if key == wanted then
-						found = key
-					end
-				end
-			end
-			local defaultText = #options > 0 and "Choose a build..." or "No talent builds"
-			if action.loadoutID and not found then
-				-- Gone: the warning or problem line below says what happens.
-				defaultText = "|cffff8000" .. (action.name or "Missing build") .. "|r"
-			end
-			SearchDropdown(cx, y - 2, 260, options, found, function(key)
-				for _, opt in ipairs(options) do
-					if opt.value == key then
-						action.specID = opt.spec.id
-						action.loadoutID = opt.build.id
-						action.source = opt.build.source
-						action.name = opt.build.name
-						action.parentID = opt.build.parentID
-						action.parentName = nil
-						if opt.build.parentID and C_Traits then
-							local info = C_Traits.GetConfigInfo(opt.build.parentID)
-							action.parentName = info and info.name
-						end
-					end
-				end
-			end, defaultText)
+			TalentBuildPicker(cx, y - 2, 260, action, function(build)
+				ns.Talents.Fill(action, build)
+			end)
 			cx = cx + 266
 		elseif action.kind == "equipset" then
 			-- Equip Set: one of this character's sets, shown with its icon.
@@ -1281,6 +1309,110 @@ local function DrawPrebuilt(prebuilt, y, width)
 	return y - CARD_GAP
 end
 
+-- ---------------------------------------------------------------------------
+-- Encounter Talents tab
+-- ---------------------------------------------------------------------------
+local ENTRY_H = 58
+
+-- A thin border around an entry.
+local function Border(x, y, w, h)
+	local color = { 0.55, 0.55, 0.6, 0.7 }
+	for _, edge in ipairs({ { x, y, w, 1 }, { x, y - h + 1, w, 1 }, { x, y, 1, h }, { x + w - 1, y, 1, h } }) do
+		local t = Acquire(linePool)
+		t:SetColorTexture(color[1], color[2], color[3], color[4])
+		t:SetPoint("TOPLEFT", content, "TOPLEFT", edge[1], edge[2])
+		t:SetSize(edge[3], edge[4])
+	end
+end
+
+local function SectionHeader(text, y, width)
+	Text(6, y, text, "GameFontNormalLarge")
+	HLine(6, y - 24, width - 12)
+	return y - 34
+end
+
+-- One dungeon or boss: icon on the left; name over a talent build dropdown.
+-- list: the draft's dungeons or bosses table; id: its key there.
+local function DrawEncounterEntry(list, id, name, icon, iconW, iconH, y, width)
+	local w = math.min(width - 12, 560)
+	local entry = list[id]
+	local note
+	if entry then
+		note = Rules.ActionProblem(entry)
+		note = note and ("|cffff4040" .. note .. "|r")
+		local warning = not note and Rules.ActionWarning(entry)
+		note = note or (warning and ("|cffff8000" .. warning .. "|r"))
+	end
+	local h = ENTRY_H
+	local noteText
+	if note then
+		noteText = Text(14 + iconW + 10, y - ENTRY_H + 6, note, "GameFontNormalSmall", w - iconW - 34)
+		noteText:SetWordWrap(true)
+		h = h + noteText:GetStringHeight() + 4
+	end
+
+	local bg = Acquire(bgPool)
+	bg:SetColorTexture(0, 0, 0, CARD_ALPHA)
+	bg:SetPoint("TOPLEFT", content, "TOPLEFT", 6, y)
+	bg:SetSize(w, h)
+	Border(6, y, w, h)
+
+	local tex = Acquire(iconPool)
+	tex:SetTexture(icon or [[Interface\ICONS\INV_Misc_QuestionMark]])
+	tex:SetTexCoord(0, 1, 0, 1)
+	tex:SetSize(iconW, iconH)
+	tex:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y - (ENTRY_H - iconH) / 2)
+
+	local left = 14 + iconW + 10
+	Text(left, y - 8, name, "GameFontHighlight")
+	TalentBuildPicker(left - 4, y - 24, 300, entry, function(pick)
+		if pick then
+			list[id] = list[id] or {}
+			ns.Talents.Fill(list[id], pick)
+		else
+			list[id] = nil
+		end
+	end, true)
+	return y - h - 6
+end
+
+local function DrawEncounterTab(width)
+	local data = DraftEncounter()
+	local y = -4
+
+	y = SectionHeader("Mythic+", y, width)
+	local dungeons = ns.Encounters:GetDungeons()
+	if #dungeons == 0 then
+		Text(10, y, "No Mythic+ dungeons are in rotation right now.", "GameFontDisable")
+		y = y - 24
+	end
+	for _, d in ipairs(dungeons) do
+		y = DrawEncounterEntry(data.dungeons, d.id, d.name, d.icon, 42, 42, y, width)
+	end
+
+	y = SectionHeader("Raid", y - 10, width)
+	local raids = ns.Encounters:GetRaids()
+	local any = false
+	for _, raid in ipairs(raids) do
+		if #raid.bosses > 0 then
+			any = true
+			if #raids > 1 then
+				Text(8, y, raid.name, "GameFontNormal")
+				y = y - 20
+			end
+			for _, boss in ipairs(raid.bosses) do
+				-- Boss portraits are twice as wide as they are tall.
+				y = DrawEncounterEntry(data.bosses, boss.id, boss.name, boss.icon, 76, 38, y, width)
+			end
+		end
+	end
+	if not any then
+		Text(10, y, "No raid bosses found for the current season.", "GameFontDisable")
+		y = y - 24
+	end
+	content:SetHeight(-y + 8)
+end
+
 function Refresh()
 	if not panel:IsVisible() or not ns.db then
 		return
@@ -1299,7 +1431,13 @@ function Refresh()
 	tabInfo:SetText(info)
 	emptyText:SetText(TAB_TEXT[currentTab].empty)
 	newRuleButton:SetShown(onRules)
-	newActionButton:SetShown(not onRules)
+	newActionButton:SetShown(currentTab == TAB_ACTIONS)
+
+	if currentTab == TAB_ENCOUNTER then
+		emptyText:Hide()
+		DrawEncounterTab(width)
+		return
+	end
 
 	if not onRules then
 		local actions = DraftActions()
@@ -1344,7 +1482,8 @@ local function Save()
 			end
 		end
 	end
-	ns:SaveAll(ns.DeepCopy(Draft(TAB_ACCOUNT)), ns.DeepCopy(Draft(TAB_CHARACTER)), ns.DeepCopy(DraftActions()))
+	ns:SaveAll(ns.DeepCopy(Draft(TAB_ACCOUNT)), ns.DeepCopy(Draft(TAB_CHARACTER)), ns.DeepCopy(DraftActions()),
+		ns.DeepCopy(DraftEncounter()))
 	for tab in pairs(dirtyTabs) do
 		dirtyTabs[tab] = false
 	end

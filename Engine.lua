@@ -90,6 +90,11 @@ function ns:PlanForMatches(statuses)
 			Rules.Expand(rule.actions, ns:GetActions(), i, sources)
 		end
 	end
+	-- Encounter Talents run after every rule, so they win for talents.
+	local build = ns.Encounters and ns.Encounters:CurrentBuild()
+	if build then
+		table.insert(sources, { action = build })
+	end
 	return ns:BuildPlan(sources)
 end
 
@@ -338,6 +343,13 @@ ns:OnOptional("PLAYER_SPECIALIZATION_CHANGED", function(_, unit)
 	end
 end)
 
+-- Raid entries of Encounter Talents react to targeting a boss.
+ns:On("PLAYER_TARGET_CHANGED", function()
+	if ns.db and select(2, GetInstanceInfo()) == "raid" then
+		Schedule(0.3)
+	end
+end)
+
 ns:On("PLAYER_REGEN_ENABLED", function()
 	local pending = pendingAfterCombat
 	pendingAfterCombat = nil
@@ -347,15 +359,21 @@ ns:On("PLAYER_REGEN_ENABLED", function()
 		Schedule(0.5, "settings")
 	elseif type(pending) == "table" then
 		ns:ApplyPlan(pending)
+	elseif ns.db and select(2, GetInstanceInfo()) == "raid" then
+		-- Still targeting a boss now that combat is over?
+		Schedule(0.5)
 	end
 end)
 
 -- Called by the Save button with every tab. Rules being edited are never
 -- evaluated; only saved rules are, so nothing runs while the player is still
 -- building them.
-function ns:SaveAll(rules, characterRules, actions)
+function ns:SaveAll(rules, characterRules, actions, encounterTalents)
 	ns.db.rules = rules
 	ns.charDB.rules = characterRules
+	if encounterTalents then
+		ns.charDB.encounterTalents = encounterTalents
+	end
 	ns.db.actions = actions
 	lastPromptKey = nil
 	ns:Fire("StatusChanged")

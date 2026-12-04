@@ -6,9 +6,10 @@ Works on **Retail** and **Forever** (the `_Camelot.toc` flavor).
 
 ## Using it
 
-Open **Options → AddOns → Auto Settings Manager**, type `/asm`, or click the gear button on the minimap (drag it to move it). The page has three tabs, **Account Rules**, **Character Rules** and **Actions**; **Save** at the top saves all of them.
+Open **Options → AddOns → Auto Settings Manager**, type `/asm`, or click the gear button on the minimap (drag it to move it). The page has four tabs, **Account Rules**, **Character Rules**, **Encounter Talents** and **Actions**; **Save** at the top saves all of them.
 
 - **Account Rules** apply to every character on your account.
+- **Encounter Talents** (per character) picks a talent build for each Mythic+ dungeon in the current rotation and each raid boss of the current season. The dungeon's build is loaded when you zone in; a boss's build is loaded when you target the boss while out of combat. These run after your rules, so they win for talents.
 - **Character Rules** apply only to the character you're logged in on; each character has its own list.
 - Both rule tabs work the same way. Account rules run first, then character rules, so a character rule wins when both change the same setting.
 

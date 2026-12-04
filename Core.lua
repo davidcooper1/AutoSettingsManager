@@ -122,6 +122,11 @@ ns:On("ADDON_LOADED", function(_, name)
 	-- are shared by every character.
 	AutoSettingsManagerCharDB = AutoSettingsManagerCharDB or {}
 	AutoSettingsManagerCharDB.rules = AutoSettingsManagerCharDB.rules or {}
+	-- Encounter Talents tab: [challengeMapID] / [journalEncounterID] = a Set
+	-- Talent Build action.
+	AutoSettingsManagerCharDB.encounterTalents = AutoSettingsManagerCharDB.encounterTalents or {}
+	AutoSettingsManagerCharDB.encounterTalents.dungeons = AutoSettingsManagerCharDB.encounterTalents.dungeons or {}
+	AutoSettingsManagerCharDB.encounterTalents.bosses = AutoSettingsManagerCharDB.encounterTalents.bosses or {}
 	ns.charDB = AutoSettingsManagerCharDB
 	ns:Fire("DatabaseReady")
 end)
@@ -129,6 +134,11 @@ end)
 -- Account-wide rules (every character).
 function ns:GetRules()
 	return ns.db and ns.db.rules or {}
+end
+
+-- This character's Encounter Talents: { dungeons = {...}, bosses = {...} }.
+function ns:GetEncounterTalents()
+	return ns.charDB and ns.charDB.encounterTalents or { dungeons = {}, bosses = {} }
 end
 
 -- This character's own rules.

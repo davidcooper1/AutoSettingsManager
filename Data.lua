@@ -385,6 +385,8 @@ function ns.GetContext()
 		aspect = NearestAspect(w, h),
 		instance = CurrentInstanceType(),
 		group = group,
+		-- "dungeon:<id>" / "boss:<id>" for the Encounter Talents tab.
+		encounter = ns.Encounters and select(2, ns.Encounters:CurrentBuild()) or nil,
 	}
 end
 
@@ -392,6 +394,6 @@ end
 function ns.ContextSignature(ctx)
 	return table.concat({
 		tostring(ctx.class), tostring(ctx.spec), tostring(ctx.role), tostring(ctx.resolution),
-		tostring(ctx.aspect), tostring(ctx.instance), tostring(ctx.group),
+		tostring(ctx.aspect), tostring(ctx.instance), tostring(ctx.group), tostring(ctx.encounter),
 	}, "|")
 end

@@ -650,6 +650,22 @@ function Talents:GetBuilds(specID)
 	return list
 end
 
+-- Store a picked build ({ spec, build } from the talent build dropdown) in a
+-- Set Talent Build action.
+function Talents.Fill(action, pick)
+	action.kind = "talentbuild"
+	action.specID = pick.spec.id
+	action.loadoutID = pick.build.id
+	action.source = pick.build.source
+	action.name = pick.build.name
+	action.parentID = pick.build.parentID
+	action.parentName = nil
+	if pick.build.parentID and C_Traits then
+		local info = C_Traits.GetConfigInfo(pick.build.parentID)
+		action.parentName = info and info.name
+	end
+end
+
 -- Is the stored build still there?
 local function TLMBuildExists(action)
 	local api = TLM()
@@ -814,5 +830,167 @@ ns:On("PLAYER_LOGIN", function()
 		api:RegisterCallback(api.Event.CustomLoadoutApplied, function()
 			ns:Fire("SettingsChanged")
 		end, Talents)
+	end
+end)
+
+-- ---------------------------------------------------------------------------
+-- Encounters (Encounter Talents tab)
+--
+-- Mythic+ dungeons in rotation come from C_ChallengeMode (the same list and
+-- icons as the Mythic+ tab of the Group Finder). Raid bosses come from the
+-- Encounter Journal's last tier, which is "Current Season" while a season
+-- is running.
+-- ---------------------------------------------------------------------------
+local Encounters = {}
+ns.Encounters = Encounters
+
+local dungeonCache, raidCache
+
+function Encounters:GetDungeons()
+	if dungeonCache and #dungeonCache > 0 then
+		return dungeonCache
+	end
+	local list = {}
+	if C_ChallengeMode and C_ChallengeMode.GetMapTable then
+		for _, id in ipairs(C_ChallengeMode.GetMapTable() or {}) do
+			local name, _, _, texture, _, mapID = C_ChallengeMode.GetMapUIInfo(id)
+			if name then
+				table.insert(list, { id = id, name = name, icon = texture, mapID = mapID })
+			end
+		end
+	end
+	table.sort(list, function(a, b) return a.name < b.name end)
+	dungeonCache = list
+	return list
+end
+
+-- Reads the Encounter Journal without leaving it changed: the selected tier
+-- is put back afterwards, so the journal still shows what the player chose.
+function Encounters:GetRaids()
+	if raidCache then
+		return raidCache
+	end
+	local list = {}
+	if not (EJ_GetNumTiers and EJ_SelectTier and EJ_GetInstanceByIndex and EJ_GetEncounterInfoByIndex) then
+		return list
+	end
+	local previous = EJ_GetCurrentTier and EJ_GetCurrentTier()
+	EJ_SelectTier(EJ_GetNumTiers())
+	local index = 1
+	while true do
+		local journalID, name, _, _, _, _, _, _, _, _, mapID = EJ_GetInstanceByIndex(index, true)
+		if not journalID then
+			break
+		end
+		local raid = { id = journalID, name = name, mapID = mapID, bosses = {} }
+		local b = 1
+		while true do
+			local bossName, _, encounterID = EJ_GetEncounterInfoByIndex(b, journalID)
+			if not encounterID then
+				break
+			end
+			-- Names the boss can be targeted by: the encounter's name and
+			-- each of its creatures (councils have several).
+			local names = { [bossName] = true }
+			local icon
+			local c = 1
+			while EJ_GetCreatureInfo do
+				local creatureID, creatureName, _, _, iconImage = EJ_GetCreatureInfo(c, encounterID)
+				if not creatureID then
+					break
+				end
+				if creatureName then
+					names[creatureName] = true
+				end
+				icon = icon or iconImage
+				c = c + 1
+			end
+			table.insert(raid.bosses, {
+				id = encounterID, name = bossName, names = names,
+				icon = icon or "Interface\\EncounterJournal\\UI-EJ-BOSS-Default",
+			})
+			b = b + 1
+		end
+		table.insert(list, raid)
+		index = index + 1
+	end
+	if previous then
+		EJ_SelectTier(previous)
+	end
+	raidCache = list
+	return list
+end
+
+local function SafeName(unit)
+	local ok, name = pcall(UnitName, unit)
+	if not ok or name == nil then
+		return nil
+	end
+	-- Names can be hidden from addons in some situations (secret values).
+	if issecretvalue and issecretvalue(name) then
+		return nil
+	end
+	return name
+end
+
+-- What the player is at right now, for the Encounter Talents tab:
+--   "dungeon", challengeMapID   inside one of the Mythic+ dungeons
+--   "boss", journalEncounterID  out of combat, targeting one of the raid
+--                               bosses, inside its raid
+--   nil                         neither
+function Encounters:Current()
+	local _, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
+	if instanceType == "party" then
+		local active = C_ChallengeMode and C_ChallengeMode.GetActiveChallengeMapID
+			and C_ChallengeMode.GetActiveChallengeMapID()
+		for _, d in ipairs(self:GetDungeons()) do
+			if d.id == active or (d.mapID and d.mapID == instanceID) then
+				return "dungeon", d.id
+			end
+		end
+	elseif instanceType == "raid" then
+		if InCombatLockdown() or UnitAffectingCombat("player") or not UnitExists("target") then
+			return nil
+		end
+		if UnitIsDead("target") then
+			return nil
+		end
+		local target = SafeName("target")
+		if not target then
+			return nil
+		end
+		for _, raid in ipairs(self:GetRaids()) do
+			if raid.mapID == instanceID then
+				for _, boss in ipairs(raid.bosses) do
+					if boss.names[target] then
+						return "boss", boss.id
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- The saved talent build (a Set Talent Build action) for where the player
+-- is now, or nil.
+function Encounters:CurrentBuild()
+	local kind, id = self:Current()
+	local data = ns.GetEncounterTalents and ns:GetEncounterTalents()
+	if not kind or not data then
+		return nil
+	end
+	local list = kind == "dungeon" and data.dungeons or data.bosses
+	return list and list[id], kind .. ":" .. id
+end
+
+-- Season data can arrive after login.
+ns:OnOptional("CHALLENGE_MODE_MAPS_UPDATE", function()
+	dungeonCache = nil
+	ns:Fire("ProvidersChanged")
+end)
+ns:On("PLAYER_ENTERING_WORLD", function()
+	if C_MythicPlus and C_MythicPlus.RequestMapInfo then
+		C_MythicPlus.RequestMapInfo()
 	end
 end)
