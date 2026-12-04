@@ -757,9 +757,11 @@ local function DrawConditions(rule, x0, y, width)
 					Rules.Replace(rule, node, nil)
 					Changed()
 				end, "Remove condition")
-				Text(cx + 34, y - 9, "Keeps these settings in place. If one is changed, you're asked to change it back.",
+				-- The explanation goes on its own line under the dropdown.
+				local note = Text(x + 4, y - ROW_H + 2,
+					"Keeps these settings in place. If one is changed, you're asked to change it back.",
 					"GameFontDisableSmall")
-				y = y - ROW_H
+				y = y - ROW_H - note:GetStringHeight() - 2
 				return
 			end
 			Dropdown(cx, y - 2, 96, OpOptions(t), node.op, function(op)
