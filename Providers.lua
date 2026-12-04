@@ -994,12 +994,27 @@ function Encounters:BossForArea(raid, instanceID, area)
 	if id then
 		return id, "learned"
 	end
-	-- Not learned yet: an area named after the boss, exactly ("Kith'ix")
-	-- or containing its name ("Kith'ix's Prison").
 	local key = NameKey(area)
 	if not key then
 		return nil
 	end
+	-- The areas listed for this season (Data.lua).
+	local listed = ns.BossAreas and ns.BossAreas[instanceID]
+	if listed then
+		for _, boss in ipairs(raid.bosses) do
+			for listedName, areas in pairs(listed) do
+				if boss.names[NameKey(listedName)] then
+					for _, a in ipairs(areas) do
+						if NameKey(a) == key then
+							return boss.id, "listed"
+						end
+					end
+				end
+			end
+		end
+	end
+	-- An area named after the boss, exactly ("Kith'ix") or containing its
+	-- name ("Kith'ix's Prison").
 	for _, boss in ipairs(raid.bosses) do
 		if boss.names[key] then
 			return boss.id, "name"
@@ -1012,6 +1027,10 @@ function Encounters:BossForArea(raid, instanceID, area)
 			end
 		end
 	end
+	-- A raid with a single boss: anywhere inside it.
+	if #raid.bosses == 1 then
+		return raid.bosses[1].id, "only boss"
+	end
 	return nil
 end
 
@@ -1021,6 +1040,23 @@ function Encounters:AreaForBoss(raidMapID, journalEncounterID)
 	for area, id in pairs(learned or {}) do
 		if id == journalEncounterID then
 			return area
+		end
+	end
+	local listed = ns.BossAreas and ns.BossAreas[raidMapID]
+	for _, raid in ipairs(self:GetRaids()) do
+		if raid.mapID == raidMapID then
+			for _, boss in ipairs(raid.bosses) do
+				if boss.id == journalEncounterID then
+					for listedName, areas in pairs(listed or {}) do
+						if boss.names[NameKey(listedName)] then
+							return table.concat(areas, " / ")
+						end
+					end
+					if #raid.bosses == 1 then
+						return "anywhere in the raid"
+					end
+				end
+			end
 		end
 	end
 end

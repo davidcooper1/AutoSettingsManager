@@ -397,3 +397,32 @@ function ns.ContextSignature(ctx)
 		tostring(ctx.aspect), tostring(ctx.instance), tostring(ctx.group), tostring(ctx.encounter),
 	}, "|")
 end
+
+-- ---------------------------------------------------------------------------
+-- Raid boss areas for the Encounter Talents tab (Midnight Season 2).
+--
+-- The subzone names (shown above the minimap) where each boss is fought,
+-- by raid instance ID and boss name as the Encounter Journal shows it.
+-- Update these each season. Bosses not listed here are still matched by an
+-- area named after them, by the area learned when they're pulled, and a
+-- raid with a single boss matches anywhere inside it.
+-- Sources: warcraft.wiki.gg, Blizzard's raid announcement, Wowhead and
+-- Method guides (December 2026).
+-- ---------------------------------------------------------------------------
+ns.BossAreas = {
+	-- The Venomous Abyss
+	[3004] = {
+		["Nek'zali the Soulcoiler"] = { "The Soulcoil Well", "Crypt of the Soulcoilers" },
+		["Entombed Sentinels"] = { "The Vile Crypt" },
+		["Vashnik the Malignant"] = { "The Chamber of Virulence", "Halls of the Malignant" },
+		["The Lost Explorers"] = { "Mor'zahi's Tomb" },
+		["Sszorak"] = { "Altar of the Six Winds" },
+		["The Twin Fangs"] = { "Pit of Fangs" },
+		["The Coiled Altar"] = { "The Coiled Altar" },
+		["Ula'tek"] = { "The Tomb of Ula'tek" },
+	},
+	-- The Unbinding of Kith'ix
+	[3095] = {
+		["Kith'ix"] = { "Kith'ix's Prison" },
+	},
+}
