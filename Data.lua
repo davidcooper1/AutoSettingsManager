@@ -257,6 +257,11 @@ ns.GroupTypes = {
 local EQ = { "is", "is not" }
 
 ns.ConditionTypes = {
+	-- Always: the whole rule's condition (offered only at the top level). The
+	-- rule always matches, and its actions are re-applied whenever one of
+	-- those settings is changed by hand (see Engine.lua).
+	{ key = "always", label = "Always", ops = { "is" }, options = function() return {} end,
+		noValue = true, topLevelOnly = true },
 	{ key = "class", label = "Class", ops = EQ, options = ns.GetClasses },
 	{ key = "spec", label = "Specialization", ops = EQ, options = ns.GetSpecs, requiresSpecs = true },
 	{ key = "role", label = "Role", ops = EQ, options = function() return ns.Roles end },

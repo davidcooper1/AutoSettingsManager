@@ -216,6 +216,21 @@ function AceDBProvider:GetProblem(action)
 	end
 end
 
+-- Watch every database for profile changes (made in the addon's own options
+-- or by this addon) so rules set to Always can put a profile back.
+local watched = {}
+function AceDBProvider:WatchProfiles()
+	for _, entry in ipairs(self:GetDatabases()) do
+		local db = entry.db
+		if db and not watched[db] and db.RegisterCallback then
+			watched[db] = true
+			pcall(db.RegisterCallback, watched, "OnProfileChanged", function()
+				ns:Fire("SettingsChanged")
+			end)
+		end
+	end
+end
+
 function AceDBProvider:Apply(action)
 	local entry = self:FindDatabase(action)
 	if entry and action.profile and self:HasProfile(entry, action.profile) then
@@ -316,6 +331,7 @@ end
 
 ns:On("EDIT_MODE_LAYOUTS_UPDATED", function()
 	ns:Fire("ProvidersChanged")
+	ns:Fire("SettingsChanged")
 end)
 
 -- ===========================================================================
@@ -532,4 +548,12 @@ end
 -- Sets were added, removed, renamed or re-iconed.
 ns:OnOptional("EQUIPMENT_SETS_CHANGED", function()
 	ns:Fire("ProvidersChanged")
+end)
+
+-- Gear was swapped (a set equipped, or an item changed by hand).
+ns:OnOptional("EQUIPMENT_SWAP_FINISHED", function()
+	ns:Fire("SettingsChanged")
+end)
+ns:OnOptional("PLAYER_EQUIPMENT_CHANGED", function()
+	ns:Fire("SettingsChanged")
 end)

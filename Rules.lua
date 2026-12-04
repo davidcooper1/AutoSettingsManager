@@ -19,11 +19,16 @@ end
 
 function Rules.Condition(typeKey)
 	local t = ns.ConditionTypeByKey[typeKey]
-	return { kind = "cond", type = typeKey, op = t and t.ops[1] or "is", value = nil }
+	return { kind = "cond", type = typeKey, op = t and t.ops[1] or "is", value = (t and t.noValue) or nil }
 end
 
 function Rules.Group(logic, children)
 	return { kind = "group", logic = logic, children = children or {} }
+end
+
+-- A rule whose condition is Always: its settings are kept in place.
+function Rules.IsAlways(rule)
+	return rule.root and rule.root.kind == "cond" and rule.root.type == "always"
 end
 
 function Rules.NewRule()
@@ -163,6 +168,9 @@ end
 -- Evaluation
 -- ---------------------------------------------------------------------------
 local function EvalCondition(node, ctx)
+	if node.type == "always" then
+		return true
+	end
 	if node.value == nil then
 		return nil
 	end
@@ -291,7 +299,7 @@ end
 
 -- Does fact (already true in an earlier rule) rule out requirement c?
 function Rules.Conflicts(fact, c)
-	if fact.value == nil or c.value == nil then
+	if fact.value == nil or c.value == nil or fact.type == "always" or c.type == "always" then
 		return false
 	end
 	local fIs, cIs = fact.op == "is", c.op == "is"
@@ -325,6 +333,9 @@ function Rules.Conflicts(fact, c)
 end
 
 function Rules.ConditionText(c)
+	if c.type == "always" then
+		return "Always"
+	end
 	local t = ns.ConditionTypeByKey[c.type]
 	return (t and t.label or c.type) .. " " .. c.op .. " " .. ns.FormatValue(c.type, c.value)
 end

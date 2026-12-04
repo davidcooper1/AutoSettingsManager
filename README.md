@@ -14,6 +14,7 @@ Open **Options → AddOns → Auto Settings Manager**, type `/asm`, or click the
 
 
 - **New Rule** adds a rule. Each rule starts with **If**: choose a condition type, then a comparison and a value.
+- **Always** (only as a rule's whole condition) makes the rule always match, and keeps its settings in place: if one of them is changed later (another layout or profile picked, different gear put on), you're asked to change it back. Other rules only re-check when your situation changes (zone, group, spec and so on).
 - **+ AND** / **+ OR** next to a condition turns it into a group with another condition. Inside an AND group a condition only offers **+ OR** (and the other way round), which starts a nested group. When a group is down to one condition it turns back into a plain condition.
 - **Then** lists the actions the rule runs, in order:
   - **Switch Edit Mode Layout** picks one of your Edit Mode layouts.

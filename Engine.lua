@@ -215,14 +215,35 @@ function ns:Evaluate(reason)
 		return
 	end
 	if InCombatLockdown() then
-		pendingAfterCombat = "evaluate"
+		if reason == "settings" and pendingAfterCombat == nil then
+			pendingAfterCombat = "settings"
+		elseif type(pendingAfterCombat) ~= "table" then
+			pendingAfterCombat = "evaluate"
+		end
 		return
 	end
+	-- Pick up databases created since the last check.
+	ns.AceDB:WatchProfiles()
 	local ctx = ns.GetContext()
 	local rules, labels = ns:GetAllRules()
 	local statuses = Rules.EvaluateAll(rules, ctx, labels)
 	local plan = ns:PlanForMatches(statuses)
 	ns:Fire("StatusChanged")
+
+	-- A setting was changed by hand (not the situation): only rules set to
+	-- Always put it back. Other rules wait for the situation to change.
+	if reason == "settings" then
+		local kept = {}
+		for _, c in ipairs(plan.changes) do
+			if c.ruleIndex and rules[c.ruleIndex] and Rules.IsAlways(rules[c.ruleIndex]) then
+				table.insert(kept, c)
+			end
+		end
+		if #kept == 0 then
+			return
+		end
+		plan.changes = kept
+	end
 
 	local key = ns.ContextSignature(ctx) .. "#" .. PlanSignature(plan)
 	if reason ~= "manual" and key == lastPromptKey then
@@ -257,16 +278,33 @@ end
 -- ---------------------------------------------------------------------------
 -- Triggers
 -- ---------------------------------------------------------------------------
-local timer
-local function Schedule(delay)
+-- reason "settings": only a setting changed (see Evaluate). If the
+-- situation changed too while waiting, a full check runs instead.
+local timer, pendingReason
+local function Schedule(delay, reason)
 	if timer then
 		timer:Cancel()
 	end
+	if reason ~= "settings" or (pendingReason and pendingReason ~= "settings") then
+		pendingReason = "auto"
+	else
+		pendingReason = "settings"
+	end
 	timer = C_Timer.NewTimer(delay or 1.5, function()
 		timer = nil
-		ns:Evaluate("auto")
+		local r = pendingReason
+		pendingReason = nil
+		ns:Evaluate(r)
 	end)
 end
+
+-- Fired by the providers when a layout, profile or equipped gear changes,
+-- whether by hand or by this addon (then there is nothing to do).
+ns:RegisterCallback("SettingsChanged", function()
+	if ns.db then
+		Schedule(1.5, "settings")
+	end
+end)
 
 ns:On("PLAYER_ENTERING_WORLD", function(_, isLogin, isReload)
 	-- Give other addons a moment to create their AceDB databases.
@@ -291,6 +329,8 @@ ns:On("PLAYER_REGEN_ENABLED", function()
 	pendingAfterCombat = nil
 	if pending == "evaluate" then
 		Schedule(0.5)
+	elseif pending == "settings" then
+		Schedule(0.5, "settings")
 	elseif type(pending) == "table" then
 		ns:ApplyPlan(pending)
 	end

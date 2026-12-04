@@ -696,10 +696,14 @@ local NOT_FOR_CHARACTER = { class = true }
 
 -- current: the condition's type, kept in the list even when it would be left
 -- out, so an existing condition still shows what it is.
-local function TypeOptions(current)
+-- topLevel: the condition is the rule's whole If (not inside a group); only
+-- then is Always offered.
+local function TypeOptions(current, topLevel)
 	local list = {}
 	for _, t in ipairs(ns.GetAvailableConditionTypes()) do
-		if t.key == current or not (currentTab == TAB_CHARACTER and NOT_FOR_CHARACTER[t.key]) then
+		local allowed = not (currentTab == TAB_CHARACTER and NOT_FOR_CHARACTER[t.key])
+			and (topLevel or not t.topLevelOnly)
+		if t.key == current or allowed then
 			table.insert(list, { value = t.key, label = t.label, color = "ffffd100" })
 		end
 	end
@@ -727,7 +731,7 @@ local function DrawConditions(rule, x0, y, width)
 
 		if node.kind == "empty" then
 			drawRails(ROW_H)
-			local opts = TypeOptions()
+			local opts = TypeOptions(nil, parent == nil)
 			Dropdown(x, y - 2, 220, opts, nil, function(key)
 				Rules.Replace(rule, node, Rules.Condition(key))
 			end, "Choose a condition...")
@@ -743,10 +747,21 @@ local function DrawConditions(rule, x0, y, width)
 			drawRails(ROW_H)
 			local t = ns.ConditionTypeByKey[node.type]
 			local cx = x
-			Dropdown(cx, y - 2, 150, TypeOptions(node.type), node.type, function(key)
+			Dropdown(cx, y - 2, 150, TypeOptions(node.type, parent == nil), node.type, function(key)
 				Rules.Replace(rule, node, Rules.Condition(key))
 			end)
 			cx = cx + 156
+			if t and t.noValue then
+				-- Always: nothing to compare and nothing to combine it with.
+				Close(cx + 2, y - 3, function()
+					Rules.Replace(rule, node, nil)
+					Changed()
+				end, "Remove condition")
+				Text(cx + 34, y - 9, "Keeps these settings in place. If one is changed, you're asked to change it back.",
+					"GameFontDisableSmall")
+				y = y - ROW_H
+				return
+			end
 			Dropdown(cx, y - 2, 96, OpOptions(t), node.op, function(op)
 				node.op = op
 			end)
