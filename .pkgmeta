@@ -1,0 +1,7 @@
+# Packaging for the CurseForge packager (and the BigWigs packager).
+package-as: AutoSettingsManager
+
+# Keep development-only files out of the released zip.
+ignore:
+  - Media/Source
+  - .github
