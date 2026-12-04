@@ -1,11 +1,11 @@
 ## Interface: 16001
+## IconTexture: Interface\AddOns\AutoSettingsManager\Media\Icon
 ## Title: Auto Settings Manager
 ## Notes: Switches Edit Mode layouts and AceDB addon profiles automatically based on class, spec, role, display, instance and group.
 ## Author: David Cooper
 ## Version: 1.0.0
 ## SavedVariables: AutoSettingsManagerDB
 ## SavedVariablesPerCharacter: AutoSettingsManagerCharDB
-## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## AddonCompartmentFunc: AutoSettingsManager_OnAddonCompartmentClick
 ## Category: Interface Enhancements
 

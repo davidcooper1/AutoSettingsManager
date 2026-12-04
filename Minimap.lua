@@ -9,7 +9,7 @@ local _, ns = ...
 -- same saved position (db.minimap.minimapPos, in degrees) and hide flag.
 -- ---------------------------------------------------------------------------
 
-local ICON = "Interface\\Icons\\INV_Misc_Gear_01"
+local ICON = "Interface\\AddOns\\AutoSettingsManager\\Media\\Icon"
 local DEFAULT_ANGLE = 225
 
 local function MinimapDB()
