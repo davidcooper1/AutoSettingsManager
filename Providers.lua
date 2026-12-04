@@ -973,21 +973,55 @@ function Encounters:Current()
 		if UnitIsDead("target") then
 			return nil
 		end
-		local target = TargetKey()
-		if not target then
+		local raid
+		for _, r in ipairs(self:GetRaids()) do
+			if r.mapID == instanceID then
+				raid = r
+			end
+		end
+		if not raid or #raid.bosses == 0 then
 			return nil
 		end
-		for _, raid in ipairs(self:GetRaids()) do
-			if raid.mapID == instanceID then
-				for _, boss in ipairs(raid.bosses) do
-					if boss.names[target] then
-						return "boss", boss.id
-					end
+		-- 1. By name, when the game lets addons read the target's name.
+		local target = TargetKey()
+		if target then
+			for _, boss in ipairs(raid.bosses) do
+				if boss.names[target] then
+					return "boss", boss.id, "name"
 				end
+			end
+			return nil
+		end
+		-- 2. Inside raids the game usually hides NPC names from addons. A
+		--    raid boss can still be recognised as one, so pick the boss it
+		--    must be: the raid's only boss, or else the first boss (in journal
+		--    order) not yet defeated this lockout.
+		if not self:IsBossTarget() then
+			return nil
+		end
+		if #raid.bosses == 1 then
+			return "boss", raid.bosses[1].id, "only boss"
+		end
+		local complete = C_EncounterJournal and C_EncounterJournal.IsEncounterComplete
+		for _, boss in ipairs(raid.bosses) do
+			if not (complete and complete(boss.id)) then
+				return "boss", boss.id, "next boss"
 			end
 		end
 	end
 	return nil
+end
+
+-- Is the target a raid boss? Uses only information the game doesn't hide.
+function Encounters:IsBossTarget()
+	if UnitIsBossMob and UnitIsBossMob("target") then
+		return true
+	end
+	local classification = UnitClassification and UnitClassification("target")
+	if classification == "worldboss" then
+		return true
+	end
+	return UnitLevel("target") == -1 and UnitCanAttack("player", "target")
 end
 
 -- The saved talent build (a Set Talent Build action) for where the player
@@ -1019,8 +1053,9 @@ function Encounters:Debug()
 		local here = raid.mapID == instanceID and " |cff1eff00<- here|r" or ""
 		ns:Print(("  %s (id %s, %d bosses)%s"):format(tostring(raid.name), tostring(raid.mapID), #raid.bosses, here))
 	end
-	local kind, id = self:Current()
-	ns:Print("Match: " .. (kind and (kind .. " " .. id) or "none"))
+	ns:Print("Target is a raid boss: " .. tostring(UnitExists("target") and self:IsBossTarget() or false))
+	local kind, id, how = self:Current()
+	ns:Print("Match: " .. (kind and (kind .. " " .. id .. (how and (" (by " .. how .. ")") or "")) or "none"))
 	local build = self:CurrentBuild()
 	ns:Print("Build for this spec: " .. (build and (build.name or "?") or "none"))
 end
