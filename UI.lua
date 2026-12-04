@@ -266,6 +266,8 @@ emptyText:SetWidth(420)
 -- Widget pools
 -- ---------------------------------------------------------------------------
 local WIDGET_LEVEL_OFFSET = 5
+-- How dark a card is drawn over the panel background.
+local CARD_ALPHA = 0.6
 
 -- Card backgrounds are textures on the scroll child itself; a child frame
 -- would draw over the labels and guide lines that live on the scroll child.
@@ -1105,7 +1107,7 @@ local function DrawRule(rules, index, status, label, y, width)
 
 	local height = cardTop - y
 	local bg = Acquire(bgPool)
-	bg:SetColorTexture(0, 0, 0, 0.3)
+	bg:SetColorTexture(0, 0, 0, CARD_ALPHA)
 	bg:SetPoint("TOPLEFT", content, "TOPLEFT", 0, cardTop)
 	bg:SetSize(width, height)
 	local header = Acquire(headerBgPool)
@@ -1199,7 +1201,7 @@ local function DrawPrebuilt(prebuilt, y, width)
 
 	local height = cardTop - y
 	local bg = Acquire(bgPool)
-	bg:SetColorTexture(0, 0, 0, 0.3)
+	bg:SetColorTexture(0, 0, 0, CARD_ALPHA)
 	bg:SetPoint("TOPLEFT", content, "TOPLEFT", 0, cardTop)
 	bg:SetSize(width, height)
 	local header = Acquire(headerBgPool)
