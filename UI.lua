@@ -123,6 +123,13 @@ encounterTab:SetPoint("TOPLEFT", characterTab, "TOPRIGHT", 5, 0)
 local actionsTab = MakeTab("Actions")
 actionsTab:SetPoint("TOPLEFT", encounterTab, "TOPRIGHT", 5, 0)
 local tabs = { accountTab, characterTab, encounterTab, actionsTab }
+-- Forever has no Mythic+ or current-season raids: no Encounter Talents tab.
+-- (The tab stays in the list, hidden, so the tab numbers don't change.)
+if ns.IsForever then
+	encounterTab:Hide()
+	actionsTab:ClearAllPoints()
+	actionsTab:SetPoint("TOPLEFT", characterTab, "TOPRIGHT", 5, 0)
+end
 
 -- The tab body: a bordered inset the tabs sit on, the same way the Settings
 -- window's Game / AddOns tabs sit on its inner frame.
