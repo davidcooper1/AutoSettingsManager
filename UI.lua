@@ -171,6 +171,17 @@ newActionButton:SetSize(110, 22)
 newActionButton:SetPoint("TOPRIGHT", body, "TOPRIGHT", -12, -11)
 newActionButton:SetText("New Action")
 
+-- Encounter Talents: the specialization picker sits here, above the list,
+-- so it stays in view while scrolling (set up in Refresh).
+local encounterSpecDropdown = CreateFrame("DropdownButton", nil, panel, DROPDOWN_TEMPLATE)
+encounterSpecDropdown:SetWidth(190)
+encounterSpecDropdown:SetPoint("TOPRIGHT", body, "TOPRIGHT", -12, -9)
+encounterSpecDropdown:Hide()
+local encounterSpecLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+encounterSpecLabel:SetPoint("RIGHT", encounterSpecDropdown, "LEFT", -8, 0)
+encounterSpecLabel:SetText("Specialization")
+encounterSpecLabel:Hide()
+
 local RULES_ORDER = "Account rules run first, then character rules, so a character rule wins when both change the same setting."
 local TAB_TEXT = {
 	[TAB_ACCOUNT] = {
@@ -184,7 +195,7 @@ local TAB_TEXT = {
 		empty = "You haven't created any rules for this character yet.\n\nClick |cffffd100New Rule|r to add one.",
 	},
 	[TAB_ENCOUNTER] = {
-		info = "This character's talent builds for each dungeon and raid boss, per specialization.",
+		info = "Talent builds for each dungeon and raid boss.",
 		tooltip = "Mythic+: the build is loaded when you zone into the dungeon.\nRaid: the build is loaded when you walk into the boss's area (the name above the minimap) while out of combat. Each boss's area is learned the first time you pull it.\n\nThese run after your rules, so they win for talents.",
 		empty = "",
 	},
@@ -1476,7 +1487,8 @@ end
 local function DrawEncounterTab(width)
 	local y = -4
 
-	-- Specialization: each spec has its own picks. Defaults to the current one.
+	-- Specialization: each spec has its own picks. Defaults to the current
+	-- one. The picker itself is above the list (encounterSpecDropdown).
 	local specs, options = ns.Talents:GetSpecs(), {}
 	local valid = false
 	for _, spec in ipairs(specs) do
@@ -1487,11 +1499,15 @@ local function DrawEncounterTab(width)
 		encounterSpec = ns.Talents.CurrentSpecID() or (specs[1] and specs[1].id)
 	end
 	local specID = encounterSpec
-	Text(8, y - 6, "Specialization", "GameFontNormal")
-	Dropdown(110, y, 200, options, specID, function(id)
-		encounterSpec = id
-	end, "Choose a specialization")
-	y = y - 40
+	ShowText(encounterSpecDropdown, options, specID, "Choose a specialization")
+	encounterSpecDropdown:SetupMenu(function(_, root)
+		for _, opt in ipairs(options) do
+			root:CreateRadio((opt.icon and (opt.icon .. " ") or "") .. opt.label, function(value) return value == encounterSpec end, function(value)
+				encounterSpec = value
+				C_Timer.After(0, Refresh)
+			end, opt.value)
+		end
+	end)
 
 	y = SectionHeader("Mythic+", y, width)
 	local dungeons = ns.Encounters:GetDungeons()
@@ -1548,6 +1564,10 @@ function Refresh()
 	emptyText:SetText(TAB_TEXT[currentTab].empty)
 	newRuleButton:SetShown(onRules)
 	newActionButton:SetShown(currentTab == TAB_ACTIONS)
+	encounterSpecDropdown:SetShown(currentTab == TAB_ENCOUNTER)
+	encounterSpecLabel:SetShown(currentTab == TAB_ENCOUNTER)
+	-- Leave room on the right for the Encounter Talents spec picker.
+	tabInfo:SetPoint("RIGHT", body, "RIGHT", currentTab == TAB_ENCOUNTER and -310 or -150, 0)
 
 	if currentTab == TAB_ENCOUNTER then
 		emptyText:Hide()
