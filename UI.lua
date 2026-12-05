@@ -339,6 +339,12 @@ local buttonPool = NewPool(function()
 	return AddTooltipHooks(CreateFrame("Button", nil, content, "UIPanelButtonTemplate"))
 end)
 
+local checkPool = NewPool(function()
+	local b = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
+	b:SetSize(26, 26)
+	return AddTooltipHooks(b)
+end)
+
 local closePool = NewPool(function()
 	local b = CreateFrame("Button", nil, content, CLOSE_TEMPLATE)
 	b:SetSize(24, 24)
@@ -424,7 +430,7 @@ local editPool = NewPool(function()
 	return box
 end)
 
-local allPools = { bgPool, headerBgPool, textPool, linePool, iconPool, buttonPool, closePool, upPool, downPool, dropdownPool, editPool }
+local allPools = { bgPool, headerBgPool, textPool, linePool, iconPool, buttonPool, checkPool, closePool, upPool, downPool, dropdownPool, editPool }
 
 -- ---------------------------------------------------------------------------
 -- Helpers
@@ -484,6 +490,19 @@ local function Button(x, y, text, width, onClick, height)
 	b:Enable()
 	b.asmTooltip = nil
 	Place(b, x, y)
+	return b
+end
+
+-- A checkbox with a label to its right. onClick(checked).
+local function Checkbox(x, y, label, checked, onClick, tooltip)
+	local b = Acquire(checkPool)
+	b:SetChecked(checked and true or false)
+	b:SetScript("OnClick", function(self)
+		onClick(self:GetChecked())
+	end)
+	b.asmTooltip = tooltip
+	Place(b, x, y)
+	Text(x + 28, y - 6, label, "GameFontHighlight")
 	return b
 end
 
@@ -1197,6 +1216,15 @@ local function DrawRule(rules, index, status, label, y, width)
 	run.asmTooltip = { "Run Now", "Apply this rule's actions now, without checking its conditions." }
 	run:SetEnabled(#rule.actions > 0)
 	y = y - 34
+
+	-- Bypass Confirmation: apply this rule's changes without the dialog.
+	-- (Stored only when ticked, so unticking counts as no change.)
+	Checkbox(PAD - 4, y - 4, "Bypass Confirmation", rule.bypassConfirm, function(checked)
+		rule.bypassConfirm = checked or nil
+		MarkDirty()
+	end, { "Bypass Confirmation", "Apply this rule's changes as soon as it matches, without asking first. "
+		.. "Changes that need you to act still ask (switching specialization in WoW Forever), and a reload is always asked for." })
+	y = y - 30
 
 	if simplified[rule.id] then
 		local note = Text(PAD, y - 4, "Simplified on save. The rule works exactly as before.", "GameFontNormalSmall", width - PAD * 2)

@@ -450,6 +450,16 @@ function Rules.ActionLabel(action)
 	return (action.addonTitle or action.addon or action.sv or "Addon") .. " profile", action.profile or "?"
 end
 
+-- Can this action be applied without the confirmation dialog when its rule
+-- has Bypass Confirmation ticked? Switching specialization in Forever is a
+-- spell cast, which needs a click, so it always asks.
+function Rules.CanBypass(action)
+	if action.kind == "talentbuild" and ns.IsForever then
+		return false
+	end
+	return true
+end
+
 -- A note about an action that still works (shown in orange), or nil.
 function Rules.ActionWarning(action)
 	if action.kind == "talentbuild" then
