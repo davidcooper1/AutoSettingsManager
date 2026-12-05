@@ -1221,10 +1221,22 @@ local function DrawRule(rules, index, status, label, y, width)
 	-- (Stored only when ticked, so unticking counts as no change.)
 	Checkbox(PAD - 4, y - 4, "Bypass Confirmation", rule.bypassConfirm, function(checked)
 		rule.bypassConfirm = checked or nil
-		MarkDirty()
+		Changed()   -- redraw, so the note below appears or goes away
 	end, { "Bypass Confirmation", "Apply this rule's changes as soon as it matches, without asking first. "
 		.. "Changes that need you to act still ask (switching specialization in WoW Forever), and a reload is always asked for." })
 	y = y - 30
+	-- Say so when one of this rule's actions will still ask anyway.
+	if rule.bypassConfirm then
+		for _, action in ipairs(rule.actions) do
+			if not Rules.CanBypass(action) then
+				local note = Text(PAD + 24, y + 2, "Switching specialization will still ask for confirmation.",
+					"GameFontDisableSmall", width - PAD * 2 - 24)
+				note:SetWordWrap(true)
+				y = y - note:GetStringHeight() - 4
+				break
+			end
+		end
+	end
 
 	if simplified[rule.id] then
 		local note = Text(PAD, y - 4, "Simplified on save. The rule works exactly as before.", "GameFontNormalSmall", width - PAD * 2)
