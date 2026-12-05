@@ -928,8 +928,11 @@ local function CharacterRuleKinds()
 	if ns.EquipSets:IsAvailable() then
 		table.insert(kinds, { value = "equipset", label = "Equip Set", color = "ffffd100" })
 	end
-	-- Worked out each time: in Forever it depends on dual specialization
-	-- being unlocked, which can change while playing.
+	-- Worked out each time: in Forever Swap Specialization depends on dual
+	-- specialization being unlocked, which can change while playing.
+	if ns.SpecSwap:CanOffer() then
+		table.insert(kinds, { value = "swapspec", label = "Swap Specialization", color = "ffffd100" })
+	end
 	if ns.Talents:CanOffer() then
 		table.insert(kinds, { value = "talentbuild", label = "Set Talent Build", color = "ffffd100" })
 	end
@@ -1043,10 +1046,10 @@ local function DrawActions(list, x, y, kinds, emptyMessage)
 				action.actionId = id
 			end, defaultText)
 			cx = cx + 206
-		elseif action.kind == "talentbuild" and ns.IsForever then
-			-- Forever: switch between the dual specialization talent specs.
-			Dropdown(cx, y - 2, 200, ns.Talents:GetSpecGroups(), action.specGroup, function(group)
-				action.specGroup = group
+		elseif action.kind == "swapspec" then
+			-- Retail: one of the class's specs. Forever: Primary / Secondary.
+			Dropdown(cx, y - 2, 200, ns.SpecSwap:GetOptions(), ns.SpecSwap:Choice(action), function(value)
+				ns.SpecSwap:SetChoice(action, value)
 			end, "Choose a specialization")
 			cx = cx + 206
 		elseif action.kind == "talentbuild" then
@@ -1137,7 +1140,7 @@ local function DrawActions(list, x, y, kinds, emptyMessage)
 
 		local problem = Rules.ActionProblem(action, DraftActions())
 		if problem and (action.addon or action.sv or action.layout or action.profile or action.actionId
-			or action.setID or action.setName or action.loadoutID or action.specGroup) then
+			or action.setID or action.setName or action.loadoutID or action.kind == "swapspec") then
 			local warn = Text(x + 20, y + 2, "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t " .. problem, "GameFontRedSmall", 520)
 			warn:SetWordWrap(true)
 			y = y - math.max(16, warn:GetStringHeight() + 4)
@@ -1223,7 +1226,7 @@ local function DrawRule(rules, index, status, label, y, width)
 		rule.bypassConfirm = checked or nil
 		Changed()   -- redraw, so the note below appears or goes away
 	end, { "Bypass Confirmation", "Apply this rule's changes as soon as it matches, without asking first. "
-		.. "Changes that need you to act still ask (switching specialization in WoW Forever), and a reload is always asked for." })
+		.. "Switching specialization still asks (the game needs a click for it), and a reload is always asked for." })
 	y = y - 30
 	-- Say so when one of this rule's actions will still ask anyway.
 	if rule.bypassConfirm then

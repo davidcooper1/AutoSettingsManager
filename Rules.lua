@@ -424,6 +424,8 @@ function Rules.ActionTarget(action)
 		return "addonstate:" .. tostring(action.addon)
 	elseif action.kind == "equipset" then
 		return "equipset"
+	elseif action.kind == "swapspec" then
+		return "spec"
 	elseif action.kind == "talentbuild" then
 		-- One build per spec can be active.
 		return "talentbuild:" .. tostring(action.specID)
@@ -439,6 +441,9 @@ function Rules.ActionLabel(action)
 	elseif action.kind == "equipset" then
 		local set = ns.EquipSets:Find(action)
 		return "Equipment Set", set and set.name or action.setName or "?"
+	elseif action.kind == "swapspec" then
+		local value = ns.SpecSwap:Choice(action)
+		return "Specialization", value and ns.SpecSwap:Label(value) or "?"
 	elseif action.kind == "talentbuild" then
 		local how, _, name = ns.Talents:Resolve(action)
 		name = name or action.name or "?"
@@ -451,13 +456,10 @@ function Rules.ActionLabel(action)
 end
 
 -- Can this action be applied without the confirmation dialog when its rule
--- has Bypass Confirmation ticked? Switching specialization in Forever is a
--- spell cast, which needs a click, so it always asks.
+-- has Bypass Confirmation ticked? Switching specialization is a spell cast,
+-- which needs a click, so it always asks.
 function Rules.CanBypass(action)
-	if action.kind == "talentbuild" and ns.IsForever then
-		return false
-	end
-	return true
+	return action.kind ~= "swapspec"
 end
 
 -- A note about an action that still works (shown in orange), or nil.
@@ -493,6 +495,8 @@ function Rules.ActionProblem(action, actions)
 		return ns.EquipSets:GetProblem(action)
 	elseif action.kind == "talentbuild" then
 		return ns.Talents:GetProblem(action)
+	elseif action.kind == "swapspec" then
+		return ns.SpecSwap:GetProblem(action)
 	end
 	return ns.AceDB:GetProblem(action)
 end

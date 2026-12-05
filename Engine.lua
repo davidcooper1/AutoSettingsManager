@@ -14,6 +14,9 @@ local function CurrentValue(action)
 		return ns.EditMode:GetActiveLayoutName()
 	elseif Rules.IsAddOnStateAction(action) then
 		return ns.AddOnState:IsEnabled(action.addon) and "Enabled" or "Disabled"
+	elseif action.kind == "swapspec" then
+		local active = ns.SpecSwap:Active()
+		return active and ns.SpecSwap:Label(active)
 	elseif action.kind == "talentbuild" then
 		if ns.Talents:IsActive(action) then
 			return select(2, Rules.ActionLabel(action))
@@ -39,7 +42,7 @@ local function DesiredValue(action)
 	elseif action.kind == "equipset" then
 		local set = ns.EquipSets:Find(action)
 		return set and set.name
-	elseif action.kind == "talentbuild" then
+	elseif action.kind == "talentbuild" or action.kind == "swapspec" then
 		return select(2, Rules.ActionLabel(action))
 	end
 	return action.profile
@@ -171,6 +174,8 @@ function ns:ApplyPlan(plan)
 				ok = ns.EquipSets:Apply(action)
 			elseif action.kind == "talentbuild" then
 				ok = ns.Talents:Apply(action)
+			elseif action.kind == "swapspec" then
+				ok = ns.SpecSwap:Apply(action)
 			else
 				ok = ns.AceDB:Apply(action)
 			end
@@ -181,6 +186,8 @@ function ns:ApplyPlan(plan)
 					ns:Print("Equipped " .. c.to .. ".")
 				elseif action.kind == "talentbuild" then
 					ns:Print("Talent build set to " .. c.to .. ".")
+				elseif action.kind == "swapspec" then
+					ns:Print("Switching specialization to " .. c.to .. ".")
 				else
 					ns:Print(c.label .. " set to " .. c.to .. ".")
 				end

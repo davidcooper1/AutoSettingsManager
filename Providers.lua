@@ -809,16 +809,22 @@ function Talents:Apply(action)
 	return ok
 end
 
--- Can the Set Talent Build action be offered on this character?
+-- Can the Set Talent Build action be offered on this character? Retail
+-- only: WoW Forever has no saved loadouts.
 function Talents:CanOffer()
-	return self:IsAvailable()
+	return not ns.IsForever and self:IsAvailable()
 end
 
 -- ---------------------------------------------------------------------------
--- Forever: no saved loadouts; Set Talent Build switches between the two
--- talent specializations of dual specialization (once it's unlocked).
--- Such an action stores specGroup = 1 (primary) or 2 (secondary).
+-- Swap Specialization (character rules)
+--
+-- Retail: switch to one of the class's specializations; the action stores
+-- specID. WoW Forever: switch between the two talent specializations of
+-- dual specialization (once unlocked); the action stores specGroup = 1 / 2.
 -- ---------------------------------------------------------------------------
+local SpecSwap = {}
+ns.SpecSwap = SpecSwap
+
 local function DualSpecUnlocked()
 	return GetNumSpecGroups ~= nil and (GetNumSpecGroups() or 0) > 1
 end
@@ -836,70 +842,125 @@ local function ActiveSpecGroup()
 		and C_SpecializationInfo.GetActiveSpecGroup() or 1
 end
 
-if ns.IsForever then
-	function Talents:IsAvailable()
-		return GetNumSpecGroups ~= nil and C_SpecializationInfo ~= nil
-			and C_SpecializationInfo.SetActiveSpecGroup ~= nil
+-- Retail: the spec index (1-4) of a spec ID for the player's class.
+local function SpecIndex(specID)
+	for i = 1, (GetNumSpecializations and GetNumSpecializations() or 0) do
+		if GetSpecializationInfo(i) == specID then
+			return i
+		end
 	end
+end
 
-	-- Only once dual specialization is unlocked.
-	function Talents:CanOffer()
-		return self:IsAvailable() and DualSpecUnlocked()
+local function SpecName(specID)
+	local index = SpecIndex(specID)
+	return index and select(2, GetSpecializationInfo(index))
+end
+
+function SpecSwap:IsAvailable()
+	if not C_SpecializationInfo then
+		return false
 	end
+	if ns.IsForever then
+		return GetNumSpecGroups ~= nil and C_SpecializationInfo.SetActiveSpecGroup ~= nil
+	end
+	return C_SpecializationInfo.SetSpecialization ~= nil and GetNumSpecializations ~= nil
+end
 
-	-- The two choices for the dropdown.
-	function Talents:GetSpecGroups()
+-- Offered when there is something to swap between.
+function SpecSwap:CanOffer()
+	if not self:IsAvailable() then
+		return false
+	end
+	if ns.IsForever then
+		return DualSpecUnlocked()
+	end
+	return (GetNumSpecializations() or 0) > 1
+end
+
+-- The choices for the dropdown: { value, label, icon }.
+function SpecSwap:GetOptions()
+	if ns.IsForever then
 		return {
 			{ value = 1, label = SpecGroupLabel(1) },
 			{ value = 2, label = SpecGroupLabel(2) },
 		}
 	end
-
-	function Talents:Resolve(action)
-		if action.specGroup then
-			return "build", action.specGroup, SpecGroupLabel(action.specGroup)
+	local list = {}
+	for i = 1, (GetNumSpecializations() or 0) do
+		local id, name, _, icon = GetSpecializationInfo(i)
+		if id then
+			table.insert(list, { value = id, label = name, icon = icon and ("|T" .. icon .. ":16:16|t") })
 		end
 	end
+	return list
+end
 
-	function Talents:AppliesNow()
+-- The action's choice: its stored value (specID or specGroup).
+function SpecSwap:Choice(action)
+	if ns.IsForever then
+		return action.specGroup
+	end
+	return action.specID
+end
+
+function SpecSwap:SetChoice(action, value)
+	if ns.IsForever then
+		action.specGroup = value
+	else
+		action.specID = value
+	end
+end
+
+-- Name of a choice, and of the active one.
+function SpecSwap:Label(value)
+	if ns.IsForever then
+		return SpecGroupLabel(value)
+	end
+	return SpecName(value)
+end
+
+function SpecSwap:Active()
+	if ns.IsForever then
+		return ActiveSpecGroup()
+	end
+	local index = GetSpecialization and GetSpecialization()
+	return index and GetSpecializationInfo(index)
+end
+
+function SpecSwap:GetProblem(action)
+	if not self:IsAvailable() then
+		return "Specializations can't be changed in this version of the game."
+	end
+	if ns.IsForever and not DualSpecUnlocked() then
+		return "Dual specialization isn't unlocked on this character."
+	end
+	local value = self:Choice(action)
+	if not value then
+		return "No specialization selected."
+	end
+	if not ns.IsForever and not SpecIndex(value) then
+		return "That specialization isn't available to this character."
+	end
+end
+
+function SpecSwap:Apply(action)
+	local value = self:Choice(action)
+	if not value or self:GetProblem(action) then
+		return false
+	end
+	if ns.IsForever then
+		C_SpecializationInfo.SetActiveSpecGroup(value)
 		return true
 	end
+	return C_SpecializationInfo.SetSpecialization(SpecIndex(value)) ~= false
+end
 
-	function Talents:GetActiveName()
-		local group = ActiveSpecGroup()
-		return SpecGroupLabel(group), group
-	end
-
-	function Talents:IsActive(action)
-		return ActiveSpecGroup() == action.specGroup
-	end
-
-	function Talents:GetProblem(action)
-		if not self:IsAvailable() then
-			return "Talent specializations aren't available in this version of the game."
+-- Switched specialization (by hand or by this addon).
+for _, event in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED" }) do
+	ns:OnOptional(event, function(_, unit)
+		if event == "PLAYER_SPECIALIZATION_CHANGED" and unit and unit ~= "player" then
+			return
 		end
-		if not DualSpecUnlocked() then
-			return "Dual specialization isn't unlocked on this character."
-		end
-		if not action.specGroup then
-			return "No specialization selected."
-		end
-	end
-
-	function Talents:GetWarning()
-		return nil
-	end
-
-	function Talents:Apply(action)
-		if not action.specGroup or not DualSpecUnlocked() then
-			return false
-		end
-		C_SpecializationInfo.SetActiveSpecGroup(action.specGroup)
-		return true
-	end
-
-	-- Switched specialization (by hand or by this addon).
-	ns:OnOptional("ACTIVE_TALENT_GROUP_CHANGED", function()
 		ns:Fire("ProvidersChanged")
 		ns:Fire("SettingsChanged")
 	end)
