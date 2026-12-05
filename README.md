@@ -34,7 +34,7 @@ Open **Options → AddOns → Auto Settings Manager**, type `/asm`, or click the
 
 Rules are checked top to bottom (account rules, then character rules), and every rule that matches runs. A rule is skipped when conditions that were already true in an earlier rule that ran mean it can't match (for example, `Class is Priest` rules out `Specialization is Rogue - Assassination`). For an OR group, every option has to be ruled out. When two matching rules change the same thing, the later rule wins.
 
-When rules match and something would change, the addon shows a dialog listing the changes and waits for you to choose **Apply** or **Not Now**. It won't ask again about the same situation until something changes. Nothing is changed during combat; changes wait until combat ends.
+When rules match and something would change, the addon shows a dialog listing the changes and waits for you to choose **Apply** or **Not Now**. It won't ask again about the same situation until something changes. Nothing is changed during combat; changes wait until combat ends. Tick **Bypass Confirmation** on a rule to have its changes applied without the dialog (switching specialization in WoW Forever and reloading still ask).
 
 `/asm check` re-checks your rules straight away. `/asm minimap` hides or shows the minimap button.
 

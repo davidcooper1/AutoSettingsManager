@@ -280,6 +280,25 @@ function ns:Evaluate(reason)
 		ns:ApplyPlan(plan)
 		return
 	end
+
+	-- Changes from rules with Bypass Confirmation are applied straight away;
+	-- the rest are listed in the dialog.
+	local now, ask = {}, {}
+	for _, c in ipairs(plan.changes) do
+		local rule = c.ruleIndex and rules[c.ruleIndex]
+		if rule and rule.bypassConfirm and Rules.CanBypass(c.action) then
+			table.insert(now, c)
+		else
+			table.insert(ask, c)
+		end
+	end
+	if #now > 0 then
+		ns:ApplyPlan({ changes = now, problems = {} })
+	end
+	if #ask == 0 then
+		return
+	end
+	plan.changes = ask
 	StaticPopup_Hide(DIALOG)
 	StaticPopup_Show(DIALOG, "", nil, plan, ChangeListFrame(plan))
 end
