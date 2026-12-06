@@ -823,6 +823,10 @@ function Talents:Apply(action)
 		if not started and why then
 			ns:Print("Couldn't change talents: " .. why)
 		end
+		if started then
+			-- Remember it, so a later failure is only reported for our own change.
+			Talents.pending = { configID = configID, variationID = variationID }
+		end
 		return started and true or false
 	end
 	if C_ClassTalents.CanChangeTalents then
@@ -1016,14 +1020,26 @@ end)
 ns:On("PLAYER_LOGIN", function()
 	local api = FLM()
 	if api and api.RegisterCallback then
-		api.RegisterCallback("BuildApplied", function()
+		-- Is this about the change this addon started?
+		local function Ours(configID, variationID)
+			local p = Talents.pending
+			return p ~= nil and p.configID == configID and p.variationID == variationID
+		end
+		api.RegisterCallback("BuildApplied", function(_, configID, variationID)
+			if Ours(configID, variationID) then
+				Talents.pending = nil
+			end
 			ns:Fire("ProvidersChanged")
 			ns:Fire("SettingsChanged")
 		end, Talents)
-		api.RegisterCallback("BuildApplyFailed", function(_, _, _, reason)
-			if reason then
-				ns:Print("Talent change failed: " .. tostring(reason))
+		-- Only report failures of changes this addon started; changes made in
+		-- Furied Loadout Manager's own panel report their own problems.
+		api.RegisterCallback("BuildApplyFailed", function(_, configID, variationID, reason)
+			if not Ours(configID, variationID) then
+				return
 			end
+			Talents.pending = nil
+			ns:Print("Talent change failed" .. (reason and (": " .. tostring(reason)) or "."))
 		end, Talents)
 	end
 end)
