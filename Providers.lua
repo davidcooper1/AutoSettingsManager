@@ -718,7 +718,7 @@ function Talents:Resolve(action)
 		return nil
 	end
 	if action.source == "tlm" then
-		-- Talent Loadout Manager is no longer supported: use its loadout.
+		-- A pick from the old Talent Loadout Manager support: use its loadout.
 		if BlizzardBuildExists(action.parentID, action.specID) then
 			return "fallback", action.parentID, nil, BlizzardName(action.parentID) or action.parentName
 		end
@@ -793,11 +793,11 @@ function Talents:GetWarning(action)
 	if how ~= "fallback" then
 		return nil
 	end
+	-- Picks made with the old Talent Loadout Manager support ("tlm") are
+	-- worded like a missing Furied Loadout Manager build.
 	local why
-	if action.source == "tlm" then
-		why = "was a Talent Loadout Manager build, which is no longer supported"
-	elseif FLM() then
-		why = "is no longer in Furied Loadout Manager"
+	if FLM() then
+		why = "isn't in Furied Loadout Manager"
 	else
 		why = "needs Furied Loadout Manager, which isn't loaded"
 	end
