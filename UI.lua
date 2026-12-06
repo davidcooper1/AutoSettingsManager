@@ -951,7 +951,8 @@ local function CharacterRuleKinds()
 end
 
 -- A dropdown of every talent build of every spec, as "Spec: Build", from
--- Talent Loadout Manager when it's installed, else Blizzard's loadouts.
+-- Furied Loadout Manager when it's installed (loadouts and their variations),
+-- else Blizzard's loadouts.
 -- current: a Set Talent Build action (or nil); onPick(build) gets the chosen
 -- { spec, build } or nil for "None" (only offered when allowNone).
 -- onlySpec: list just that spec's builds (without the "Spec: " prefix).
@@ -960,7 +961,7 @@ TalentBuildPicker = function(x, y, width, current, onPick, allowNone, onlySpec)
 	if allowNone then
 		table.insert(options, { value = "none", label = "|cff808080None|r" })
 	end
-	local wanted = current and current.loadoutID and (tostring(current.specID) .. ":" .. tostring(current.loadoutID))
+	local wanted = current and ns.Talents.KeyFor(current) and (tostring(current.specID) .. ":" .. ns.Talents.KeyFor(current))
 	for _, spec in ipairs(ns.Talents:GetSpecs()) do
 		if not onlySpec or spec.id == onlySpec then
 			local icon = spec.icon and ("|T" .. spec.icon .. ":16:16|t") or nil

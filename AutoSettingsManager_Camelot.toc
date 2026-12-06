@@ -4,7 +4,7 @@
 ## Notes: Switches Edit Mode layouts and AceDB addon profiles automatically based on class, spec, role, display, instance and group.
 ## Author: David Cooper
 ## Version: 0.2.0
-## OptionalDeps: TalentLoadoutManager
+## OptionalDeps: FuriedLoadoutManager
 ## SavedVariables: AutoSettingsManagerDB
 ## SavedVariablesPerCharacter: AutoSettingsManagerCharDB
 ## AddonCompartmentFunc: AutoSettingsManager_OnAddonCompartmentClick

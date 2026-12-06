@@ -445,7 +445,7 @@ function Rules.ActionLabel(action)
 		local value = ns.SpecSwap:Choice(action)
 		return "Specialization", value and ns.SpecSwap:Label(value) or "?"
 	elseif action.kind == "talentbuild" then
-		local how, _, name = ns.Talents:Resolve(action)
+		local how, _, _, name = ns.Talents:Resolve(action)
 		name = name or action.name or "?"
 		if how == "fallback" then
 			name = name .. " (in place of " .. (action.name or "?") .. ")"
