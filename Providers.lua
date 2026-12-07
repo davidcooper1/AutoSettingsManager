@@ -740,7 +740,10 @@ function Talents:GetActiveName(specID)
 	specID = specID or CurrentSpecID()
 	local api = FLM()
 	if api then
-		local configID, variationID, isKnown = api.GetAppliedBuild(specID)
+		local configID, variationID, isKnown, isStarterBuild = api.GetAppliedBuild(specID)
+		if isStarterBuild then
+			return "Starter Build"
+		end
 		if configID and isKnown then
 			for _, b in ipairs(api.GetBuilds(specID) or {}) do
 				if b.configID == configID and b.variationID == variationID then
@@ -825,7 +828,8 @@ function Talents:Apply(action)
 		end
 		if started then
 			-- Remember it, so a later failure is only reported for our own change.
-			Talents.pending = { configID = configID, variationID = variationID }
+			-- (A talent change takes a few seconds; after a minute it's stale.)
+			Talents.pending = { configID = configID, variationID = variationID, time = GetTime() }
 		end
 		return started and true or false
 	end
@@ -1024,6 +1028,7 @@ ns:On("PLAYER_LOGIN", function()
 		local function Ours(configID, variationID)
 			local p = Talents.pending
 			return p ~= nil and p.configID == configID and p.variationID == variationID
+				and GetTime() - p.time < 60
 		end
 		api.RegisterCallback("BuildApplied", function(_, configID, variationID)
 			if Ours(configID, variationID) then
