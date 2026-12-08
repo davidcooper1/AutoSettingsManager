@@ -485,7 +485,15 @@ end
 
 local function Text(x, y, text, font, width)
 	local fs = Acquire(textPool)
-	fs:SetFontObject(font or "GameFontNormal")
+	font = font or "GameFontNormal"
+	fs:SetFontObject(font)
+	-- Font strings are reused: clear what an earlier use may have changed
+	-- (e.g. the coloured AND / OR labels), so the font's own colour shows.
+	local fontObject = type(font) == "string" and _G[font] or font
+	if fontObject and fontObject.GetTextColor then
+		fs:SetTextColor(fontObject:GetTextColor())
+	end
+	fs:SetWordWrap(true)   -- the default for a new font string
 	fs:SetText(text)
 	fs:SetJustifyH("LEFT")
 	fs:SetWidth(width or 0)

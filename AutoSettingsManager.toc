@@ -3,7 +3,7 @@
 ## Title: Auto Settings Manager
 ## Notes: Switches Edit Mode layouts and AceDB addon profiles automatically based on class, spec, role, display, instance and group.
 ## Author: David Cooper
-## Version: 0.3.0
+## Version: 0.3.1
 ## OptionalDeps: FuriedLoadoutManager
 ## SavedVariables: AutoSettingsManagerDB
 ## SavedVariablesPerCharacter: AutoSettingsManagerCharDB
