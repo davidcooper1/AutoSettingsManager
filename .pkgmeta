@@ -5,3 +5,7 @@ package-as: AutoSettingsManager
 ignore:
   - Media/Source
   - .github
+
+# CurseForge relations: shown as an optional dependency on the project page.
+optional-dependencies:
+  - furied-loadout-manager
