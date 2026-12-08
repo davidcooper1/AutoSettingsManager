@@ -493,7 +493,7 @@ local function Text(x, y, text, font, width)
 	if fontObject and fontObject.GetTextColor then
 		fs:SetTextColor(fontObject:GetTextColor())
 	end
-	fs:SetWordWrap(false)
+	fs:SetWordWrap(true)   -- the default for a new font string
 	fs:SetText(text)
 	fs:SetJustifyH("LEFT")
 	fs:SetWidth(width or 0)
