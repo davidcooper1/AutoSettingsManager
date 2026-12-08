@@ -171,6 +171,17 @@ newActionButton:SetSize(110, 22)
 newActionButton:SetPoint("TOPRIGHT", body, "TOPRIGHT", -12, -11)
 newActionButton:SetText("New Action")
 
+-- Encounter Talents: the specialization picker sits here, above the list,
+-- so it stays in view while scrolling (set up in Refresh).
+local encounterSpecDropdown = CreateFrame("DropdownButton", nil, panel, DROPDOWN_TEMPLATE)
+encounterSpecDropdown:SetWidth(190)
+encounterSpecDropdown:SetPoint("TOPRIGHT", body, "TOPRIGHT", -12, -9)
+encounterSpecDropdown:Hide()
+local encounterSpecLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+encounterSpecLabel:SetPoint("RIGHT", encounterSpecDropdown, "LEFT", -8, 0)
+encounterSpecLabel:SetText("Specialization")
+encounterSpecLabel:Hide()
+
 local RULES_ORDER = "Account rules run first, then character rules, so a character rule wins when both change the same setting."
 local TAB_TEXT = {
 	[TAB_ACCOUNT] = {
@@ -184,7 +195,7 @@ local TAB_TEXT = {
 		empty = "You haven't created any rules for this character yet.\n\nClick |cffffd100New Rule|r to add one.",
 	},
 	[TAB_ENCOUNTER] = {
-		info = "This character's talent builds for each dungeon and raid boss, per specialization.",
+		info = "Talent builds for each dungeon and raid boss.",
 		tooltip = "Mythic+: the build is loaded when you zone into the dungeon.\nRaid: the build is loaded when you walk into the boss's area (the name above the minimap) while out of combat. Each boss's area is learned the first time you pull it.\n\nThese run after your rules, so they win for talents.",
 		empty = "",
 	},
@@ -928,8 +939,11 @@ local function CharacterRuleKinds()
 	if ns.EquipSets:IsAvailable() then
 		table.insert(kinds, { value = "equipset", label = "Equip Set", color = "ffffd100" })
 	end
-	-- Worked out each time: in Forever it depends on dual specialization
-	-- being unlocked, which can change while playing.
+	-- Worked out each time: in Forever Swap Specialization depends on dual
+	-- specialization being unlocked, which can change while playing.
+	if ns.SpecSwap:CanOffer() then
+		table.insert(kinds, { value = "swapspec", label = "Swap Specialization", color = "ffffd100" })
+	end
 	if ns.Talents:CanOffer() then
 		table.insert(kinds, { value = "talentbuild", label = "Set Talent Build", color = "ffffd100" })
 	end
@@ -937,7 +951,8 @@ local function CharacterRuleKinds()
 end
 
 -- A dropdown of every talent build of every spec, as "Spec: Build", from
--- Talent Loadout Manager when it's installed, else Blizzard's loadouts.
+-- Furied Loadout Manager when it's installed (loadouts and their variations),
+-- else Blizzard's loadouts.
 -- current: a Set Talent Build action (or nil); onPick(build) gets the chosen
 -- { spec, build } or nil for "None" (only offered when allowNone).
 -- onlySpec: list just that spec's builds (without the "Spec: " prefix).
@@ -946,7 +961,7 @@ TalentBuildPicker = function(x, y, width, current, onPick, allowNone, onlySpec)
 	if allowNone then
 		table.insert(options, { value = "none", label = "|cff808080None|r" })
 	end
-	local wanted = current and current.loadoutID and (tostring(current.specID) .. ":" .. tostring(current.loadoutID))
+	local wanted = current and ns.Talents.KeyFor(current) and (tostring(current.specID) .. ":" .. ns.Talents.KeyFor(current))
 	for _, spec in ipairs(ns.Talents:GetSpecs()) do
 		if not onlySpec or spec.id == onlySpec then
 			local icon = spec.icon and ("|T" .. spec.icon .. ":16:16|t") or nil
@@ -1043,10 +1058,10 @@ local function DrawActions(list, x, y, kinds, emptyMessage)
 				action.actionId = id
 			end, defaultText)
 			cx = cx + 206
-		elseif action.kind == "talentbuild" and ns.IsForever then
-			-- Forever: switch between the dual specialization talent specs.
-			Dropdown(cx, y - 2, 200, ns.Talents:GetSpecGroups(), action.specGroup, function(group)
-				action.specGroup = group
+		elseif action.kind == "swapspec" then
+			-- Retail: one of the class's specs. Forever: Primary / Secondary.
+			Dropdown(cx, y - 2, 200, ns.SpecSwap:GetOptions(), ns.SpecSwap:Choice(action), function(value)
+				ns.SpecSwap:SetChoice(action, value)
 			end, "Choose a specialization")
 			cx = cx + 206
 		elseif action.kind == "talentbuild" then
@@ -1137,7 +1152,7 @@ local function DrawActions(list, x, y, kinds, emptyMessage)
 
 		local problem = Rules.ActionProblem(action, DraftActions())
 		if problem and (action.addon or action.sv or action.layout or action.profile or action.actionId
-			or action.setID or action.setName or action.loadoutID or action.specGroup) then
+			or action.setID or action.setName or action.loadoutID or action.kind == "swapspec") then
 			local warn = Text(x + 20, y + 2, "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t " .. problem, "GameFontRedSmall", 520)
 			warn:SetWordWrap(true)
 			y = y - math.max(16, warn:GetStringHeight() + 4)
@@ -1223,7 +1238,7 @@ local function DrawRule(rules, index, status, label, y, width)
 		rule.bypassConfirm = checked or nil
 		Changed()   -- redraw, so the note below appears or goes away
 	end, { "Bypass Confirmation", "Apply this rule's changes as soon as it matches, without asking first. "
-		.. "Changes that need you to act still ask (switching specialization in WoW Forever), and a reload is always asked for." })
+		.. "Switching specialization still asks (the game needs a click for it), and a reload is always asked for." })
 	y = y - 30
 	-- Say so when one of this rule's actions will still ask anyway.
 	if rule.bypassConfirm then
@@ -1473,7 +1488,8 @@ end
 local function DrawEncounterTab(width)
 	local y = -4
 
-	-- Specialization: each spec has its own picks. Defaults to the current one.
+	-- Specialization: each spec has its own picks. Defaults to the current
+	-- one. The picker itself is above the list (encounterSpecDropdown).
 	local specs, options = ns.Talents:GetSpecs(), {}
 	local valid = false
 	for _, spec in ipairs(specs) do
@@ -1484,11 +1500,15 @@ local function DrawEncounterTab(width)
 		encounterSpec = ns.Talents.CurrentSpecID() or (specs[1] and specs[1].id)
 	end
 	local specID = encounterSpec
-	Text(8, y - 6, "Specialization", "GameFontNormal")
-	Dropdown(110, y, 200, options, specID, function(id)
-		encounterSpec = id
-	end, "Choose a specialization")
-	y = y - 40
+	ShowText(encounterSpecDropdown, options, specID, "Choose a specialization")
+	encounterSpecDropdown:SetupMenu(function(_, root)
+		for _, opt in ipairs(options) do
+			root:CreateRadio((opt.icon and (opt.icon .. " ") or "") .. opt.label, function(value) return value == encounterSpec end, function(value)
+				encounterSpec = value
+				C_Timer.After(0, Refresh)
+			end, opt.value)
+		end
+	end)
 
 	y = SectionHeader("Mythic+", y, width)
 	local dungeons = ns.Encounters:GetDungeons()
@@ -1545,6 +1565,10 @@ function Refresh()
 	emptyText:SetText(TAB_TEXT[currentTab].empty)
 	newRuleButton:SetShown(onRules)
 	newActionButton:SetShown(currentTab == TAB_ACTIONS)
+	encounterSpecDropdown:SetShown(currentTab == TAB_ENCOUNTER)
+	encounterSpecLabel:SetShown(currentTab == TAB_ENCOUNTER)
+	-- Leave room on the right for the Encounter Talents spec picker.
+	tabInfo:SetPoint("RIGHT", body, "RIGHT", currentTab == TAB_ENCOUNTER and -310 or -150, 0)
 
 	if currentTab == TAB_ENCOUNTER then
 		emptyText:Hide()

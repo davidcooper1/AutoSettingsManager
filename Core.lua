@@ -140,6 +140,17 @@ ns:On("ADDON_LOADED", function(_, name)
 		et[kind] = nil
 	end
 	AutoSettingsManagerCharDB.encounterTalents = et
+	-- WoW Forever: Set Talent Build used to switch dual specialization; that
+	-- is now its own action, Swap Specialization.
+	if ns.IsForever then
+		for _, rule in ipairs(AutoSettingsManagerCharDB.rules) do
+			for _, action in ipairs(rule.actions or {}) do
+				if action.kind == "talentbuild" and action.specGroup then
+					action.kind = "swapspec"
+				end
+			end
+		end
+	end
 	ns.charDB = AutoSettingsManagerCharDB
 	ns:Fire("DatabaseReady")
 end)

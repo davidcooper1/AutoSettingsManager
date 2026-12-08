@@ -559,38 +559,37 @@ ns:OnOptional("PLAYER_EQUIPMENT_CHANGED", function()
 end)
 
 -- ---------------------------------------------------------------------------
--- Talent builds (character rules only)
+-- Talent builds (character rules only, Retail)
 --
--- With Talent Loadout Manager (TLM) installed, builds come from its public
--- API (TalentLoadoutManagerAPI), which includes its own saved builds as well
--- as Blizzard's loadouts. Without it, Blizzard's saved loadouts are used.
+-- With Furied Loadout Manager (FLM) installed, builds come from its public API
+-- (FuriedLoadoutManagerAPI): each Blizzard loadout plus the "variations" FLM
+-- stores under it. Without it, Blizzard's saved loadouts are used.
 --
 -- An action stores:
---   specID     the spec the build belongs to (it only applies in that spec)
---   loadoutID  a TLM build ID ("C_...") or a Blizzard loadout (config) ID
---   source     "tlm" for a TLM build, "blizzard" for a Blizzard loadout
---   name       the build's name when picked, shown if it disappears
---   parentID / parentName   for TLM builds: the Blizzard loadout the build is
---              under, used instead if the TLM build is no longer available
+--   specID       the spec the build belongs to (it only applies in that spec)
+--   loadoutID    the Blizzard loadout (config) ID
+--   variationID  for an FLM variation, its ID under that loadout (else nil)
+--   source       "flm" for a variation, "blizzard" for a loadout's own build
+--   name         the build's name when picked, shown if it disappears
+--   parentName   for a variation: its loadout's name. If the variation is
+--                gone (or FLM isn't loaded), the loadout is used instead.
+-- Older actions with source "tlm" (Talent Loadout Manager) fall back to their
+-- parentID loadout the same way.
 -- ---------------------------------------------------------------------------
 local Talents = {}
 ns.Talents = Talents
 
-local function TLM()
-	local api = _G.TalentLoadoutManagerAPI
-	if api and api.GlobalAPI and api.CharacterAPI then
+local function FLM()
+	local api = _G.FuriedLoadoutManagerAPI
+	if api and (api.version or 0) >= 1 then
 		return api
 	end
 end
-Talents.TLM = TLM
+Talents.FLM = FLM
 
 function Talents:IsAvailable()
 	return C_ClassTalents ~= nil and C_ClassTalents.GetConfigIDsBySpecID ~= nil
 		and C_ClassTalents.LoadConfig ~= nil and C_Traits ~= nil
-end
-
-function Talents:UsingTLM()
-	return TLM() ~= nil
 end
 
 local function CurrentSpecID()
@@ -598,11 +597,6 @@ local function CurrentSpecID()
 	return index and GetSpecializationInfo(index) or nil
 end
 Talents.CurrentSpecID = CurrentSpecID
-
-local function SpecName(specID)
-	local _, name = GetSpecializationInfoByID(specID)
-	return name or ("Spec " .. tostring(specID))
-end
 
 local function BlizzardName(configID)
 	local info = configID and C_Traits.GetConfigInfo(configID)
@@ -621,29 +615,37 @@ function Talents:GetSpecs()
 	return list
 end
 
--- Builds for one spec: { id, name, displayName, source, parentID }.
+-- A build's key in the dropdowns: "configID" or "configID:variationID".
+local function BuildKey(configID, variationID)
+	return variationID and (tostring(configID) .. ":" .. tostring(variationID)) or tostring(configID)
+end
+Talents.BuildKey = BuildKey
+
+-- Builds for one spec: { id (key), configID, variationID, name, displayName,
+-- parentName, source }.
 function Talents:GetBuilds(specID)
 	local list = {}
-	local api = TLM()
+	local api = FLM()
 	if api then
-		local classID = select(3, UnitClass("player"))
-		for _, info in ipairs(api.GlobalAPI:GetLoadouts(specID, classID) or {}) do
-			-- Blizzard loadouts of this character are stored as Blizzard ones,
-			-- so they keep working if TLM is removed.
-			local blizzard = info.isBlizzardLoadout and info.playerIsOwner
+		for _, b in ipairs(api.GetBuilds(specID) or {}) do
 			table.insert(list, {
-				id = info.id,
-				name = info.name,
-				displayName = info.displayName or info.name,
-				source = blizzard and "blizzard" or "tlm",
-				parentID = not blizzard and info.parentMapping and info.parentMapping[0] or nil,
+				id = BuildKey(b.configID, b.variationID),
+				configID = b.configID,
+				variationID = b.variationID,
+				name = b.name,
+				-- Variations are listed under their loadout.
+				displayName = b.isVariation and ("   " .. (b.parentName or "?") .. " / " .. b.name) or b.name,
+				parentName = b.parentName,
+				source = b.isVariation and "flm" or "blizzard",
 			})
 		end
 	else
 		for _, configID in ipairs(C_ClassTalents.GetConfigIDsBySpecID(specID) or {}) do
 			local name = BlizzardName(configID)
 			if name then
-				table.insert(list, { id = configID, name = name, displayName = name, source = "blizzard" })
+				table.insert(list, {
+					id = BuildKey(configID), configID = configID, name = name, displayName = name, source = "blizzard",
+				})
 			end
 		end
 	end
@@ -655,21 +657,20 @@ end
 function Talents.Fill(action, pick)
 	action.kind = "talentbuild"
 	action.specID = pick.spec.id
-	action.loadoutID = pick.build.id
+	action.loadoutID = pick.build.configID
+	action.variationID = pick.build.variationID
 	action.source = pick.build.source
 	action.name = pick.build.name
-	action.parentID = pick.build.parentID
-	action.parentName = nil
-	if pick.build.parentID and C_Traits then
-		local info = C_Traits.GetConfigInfo(pick.build.parentID)
-		action.parentName = info and info.name
-	end
+	action.parentName = pick.build.parentName
+	action.parentID = nil
 end
 
--- Is the stored build still there?
-local function TLMBuildExists(action)
-	local api = TLM()
-	return api and api.GlobalAPI:GetLoadoutInfoByID(action.loadoutID) ~= nil
+-- The key the dropdown uses for the action's current pick.
+function Talents.KeyFor(action)
+	if not action or not action.loadoutID then
+		return nil
+	end
+	return BuildKey(action.loadoutID, action.variationID)
 end
 
 local function BlizzardBuildExists(configID, specID)
@@ -684,41 +685,47 @@ local function BlizzardBuildExists(configID, specID)
 	return false
 end
 
--- The parent Blizzard loadout of a TLM build: TLM's current answer if the
--- build still exists there, otherwise the one stored when it was picked.
-local function ParentID(action)
-	local api = TLM()
-	if api then
-		local info = api.GlobalAPI:GetLoadoutInfoByID(action.loadoutID)
-		local parent = info and info.parentMapping and info.parentMapping[0]
-		if parent then
-			return parent
+-- Is the FLM variation still there? Returns its current name.
+local function VariationName(action)
+	local api = FLM()
+	if not api or not action.variationID then
+		return nil
+	end
+	for _, b in ipairs(api.GetBuilds(action.specID) or {}) do
+		if b.configID == action.loadoutID and b.variationID == action.variationID then
+			return b.name
 		end
 	end
-	return action.parentID
 end
 
 -- What applying this action would load right now:
---   "build", id, name        the chosen build
---   "fallback", id, name     the chosen TLM build is gone; its parent instead
---   nil                      nothing can be loaded
+--   "build", configID, variationID, name      the chosen build
+--   "fallback", configID, nil, name           the chosen variation is gone (or
+--                                             FLM isn't loaded); its loadout
+--   nil                                       nothing can be loaded
 function Talents:Resolve(action)
 	if not self:IsAvailable() or not action.loadoutID then
 		return nil
 	end
-	if action.source == "tlm" then
-		if TLMBuildExists(action) then
-			local info = TLM().GlobalAPI:GetLoadoutInfoByID(action.loadoutID)
-			return "build", action.loadoutID, info.name or action.name
+	if action.source == "flm" then
+		local name = VariationName(action)
+		if name then
+			return "build", action.loadoutID, action.variationID, name
 		end
-		local parent = ParentID(action)
-		if BlizzardBuildExists(parent, action.specID) then
-			return "fallback", parent, BlizzardName(parent) or action.parentName
+		if BlizzardBuildExists(action.loadoutID, action.specID) then
+			return "fallback", action.loadoutID, nil, BlizzardName(action.loadoutID) or action.parentName
+		end
+		return nil
+	end
+	if action.source == "tlm" then
+		-- A pick from the old Talent Loadout Manager support: use its loadout.
+		if BlizzardBuildExists(action.parentID, action.specID) then
+			return "fallback", action.parentID, nil, BlizzardName(action.parentID) or action.parentName
 		end
 		return nil
 	end
 	if BlizzardBuildExists(action.loadoutID, action.specID) then
-		return "build", action.loadoutID, BlizzardName(action.loadoutID) or action.name
+		return "build", action.loadoutID, nil, BlizzardName(action.loadoutID) or action.name
 	end
 	return nil
 end
@@ -728,60 +735,104 @@ function Talents:AppliesNow(action)
 	return action.specID ~= nil and action.specID == CurrentSpecID()
 end
 
--- Name of the build that is active now.
+-- Name of the build that is active now, and its configID and variationID.
 function Talents:GetActiveName(specID)
-	local api = TLM()
+	specID = specID or CurrentSpecID()
+	local api = FLM()
 	if api then
-		local id = api.CharacterAPI:GetActiveLoadoutID()
-		local info = id and api.GlobalAPI:GetLoadoutInfoByID(id)
-		if info then
-			return info.name, id
+		local configID, variationID, isKnown, isStarterBuild = api.GetAppliedBuild(specID)
+		if isStarterBuild then
+			return "Starter Build"
 		end
+		if configID and isKnown then
+			for _, b in ipairs(api.GetBuilds(specID) or {}) do
+				if b.configID == configID and b.variationID == variationID then
+					return b.name, configID, variationID
+				end
+			end
+		end
+		if configID then
+			return (BlizzardName(configID) or "?") .. (isKnown and "" or " (edited)"), configID, variationID
+		end
+		return "None"
 	end
 	local configID = C_ClassTalents.GetLastSelectedSavedConfigID
-		and C_ClassTalents.GetLastSelectedSavedConfigID(specID or CurrentSpecID())
+		and C_ClassTalents.GetLastSelectedSavedConfigID(specID)
 	return BlizzardName(configID) or "None", configID
 end
 
 -- Is the build this action would load already active?
 function Talents:IsActive(action)
-	local _, id = self:Resolve(action)
-	if not id then
+	local _, configID, variationID = self:Resolve(action)
+	if not configID then
 		return false
 	end
-	local _, activeID = self:GetActiveName(action.specID)
-	return activeID == id
+	local _, activeConfig, activeVariation = self:GetActiveName(action.specID)
+	return activeConfig == configID and activeVariation == variationID
 end
 
 function Talents:GetProblem(action)
 	if not self:IsAvailable() then
 		return "Talent builds aren't available in this version of the game."
 	end
-	if not action.loadoutID then
+	if not action.loadoutID and not action.parentID then
 		return "No talent build selected."
 	end
 	if not self:Resolve(action) then
-		if action.source == "tlm" then
-			return "The talent build " .. (action.name or "") .. " is no longer in Talent Loadout Manager, and it has no Blizzard build to fall back to."
+		if action.source == "flm" or action.source == "tlm" then
+			return "The talent build " .. (action.name or "") .. " is gone, and so is the loadout it was under."
 		end
 		return "The talent build " .. (action.name or "") .. " no longer exists."
 	end
 end
 
--- A warning that doesn't stop the action: the TLM build is gone, so its
--- parent Blizzard build is used instead.
+-- A warning that doesn't stop the action: the variation is gone (or its addon
+-- isn't loaded), so its loadout is used instead.
 function Talents:GetWarning(action)
-	if action.source ~= "tlm" or not action.loadoutID then
+	if action.source ~= "flm" and action.source ~= "tlm" then
 		return nil
 	end
-	local how, _, name = self:Resolve(action)
-	if how == "fallback" then
-		local why = TLM() and "is no longer in Talent Loadout Manager" or "needs Talent Loadout Manager, which isn't loaded"
-		return "The talent build " .. (action.name or "") .. " " .. why .. ". Its parent build, " .. (name or "?") .. ", will be used instead."
+	local how, _, _, name = self:Resolve(action)
+	if how ~= "fallback" then
+		return nil
 	end
+	-- Picks made with the old Talent Loadout Manager support ("tlm") are
+	-- worded like a missing Furied Loadout Manager build.
+	local why
+	if FLM() then
+		why = "isn't in Furied Loadout Manager"
+	else
+		why = "needs Furied Loadout Manager, which isn't loaded"
+	end
+	return "The talent build " .. (action.name or "") .. " " .. why .. ". Its loadout, " .. (name or "?") .. ", will be used instead."
 end
 
 function Talents:Apply(action)
+	local how, configID, variationID = self:Resolve(action)
+	if not how then
+		return false
+	end
+	local api = FLM()
+	if api then
+		local ok, reason = api.CanApplyBuild(configID, variationID)
+		if not ok then
+			ns:Print("Can't change talents right now" .. (reason and (": " .. reason) or "."))
+			return false
+		end
+		if how == "fallback" then
+			ns:Print("|cffff8000Warning:|r " .. self:GetWarning(action))
+		end
+		local started, why = api.ApplyBuild(configID, variationID)
+		if not started and why then
+			ns:Print("Couldn't change talents: " .. why)
+		end
+		if started then
+			-- Remember it, so a later failure is only reported for our own change.
+			-- (A talent change takes a few seconds; after a minute it's stale.)
+			Talents.pending = { configID = configID, variationID = variationID, time = GetTime() }
+		end
+		return started and true or false
+	end
 	if C_ClassTalents.CanChangeTalents then
 		local canChange, _, reason = C_ClassTalents.CanChangeTalents()
 		if not canChange then
@@ -789,36 +840,34 @@ function Talents:Apply(action)
 			return false
 		end
 	end
-	local how, id, name = self:Resolve(action)
-	if not how then
-		return false
-	end
 	if how == "fallback" then
 		ns:Print("|cffff8000Warning:|r " .. self:GetWarning(action))
 	end
-	local api = TLM()
-	if api then
-		return api.CharacterAPI:LoadLoadout(id, true) ~= false
-	end
-	local result = C_ClassTalents.LoadConfig(id, true)
+	local result = C_ClassTalents.LoadConfig(configID, true)
 	local errorResult = Enum.LoadConfigResult and Enum.LoadConfigResult.Error or 0
 	local ok = result ~= errorResult
 	if ok and C_ClassTalents.UpdateLastSelectedSavedConfigID then
-		C_ClassTalents.UpdateLastSelectedSavedConfigID(action.specID, id)
+		C_ClassTalents.UpdateLastSelectedSavedConfigID(action.specID, configID)
 	end
 	return ok
 end
 
--- Can the Set Talent Build action be offered on this character?
+-- Can the Set Talent Build action be offered on this character? Retail
+-- only: WoW Forever has no saved loadouts.
 function Talents:CanOffer()
-	return self:IsAvailable()
+	return not ns.IsForever and self:IsAvailable()
 end
 
 -- ---------------------------------------------------------------------------
--- Forever: no saved loadouts; Set Talent Build switches between the two
--- talent specializations of dual specialization (once it's unlocked).
--- Such an action stores specGroup = 1 (primary) or 2 (secondary).
+-- Swap Specialization (character rules)
+--
+-- Retail: switch to one of the class's specializations; the action stores
+-- specID. WoW Forever: switch between the two talent specializations of
+-- dual specialization (once unlocked); the action stores specGroup = 1 / 2.
 -- ---------------------------------------------------------------------------
+local SpecSwap = {}
+ns.SpecSwap = SpecSwap
+
 local function DualSpecUnlocked()
 	return GetNumSpecGroups ~= nil and (GetNumSpecGroups() or 0) > 1
 end
@@ -836,70 +885,125 @@ local function ActiveSpecGroup()
 		and C_SpecializationInfo.GetActiveSpecGroup() or 1
 end
 
-if ns.IsForever then
-	function Talents:IsAvailable()
-		return GetNumSpecGroups ~= nil and C_SpecializationInfo ~= nil
-			and C_SpecializationInfo.SetActiveSpecGroup ~= nil
+-- Retail: the spec index (1-4) of a spec ID for the player's class.
+local function SpecIndex(specID)
+	for i = 1, (GetNumSpecializations and GetNumSpecializations() or 0) do
+		if GetSpecializationInfo(i) == specID then
+			return i
+		end
 	end
+end
 
-	-- Only once dual specialization is unlocked.
-	function Talents:CanOffer()
-		return self:IsAvailable() and DualSpecUnlocked()
+local function SpecName(specID)
+	local index = SpecIndex(specID)
+	return index and select(2, GetSpecializationInfo(index))
+end
+
+function SpecSwap:IsAvailable()
+	if not C_SpecializationInfo then
+		return false
 	end
+	if ns.IsForever then
+		return GetNumSpecGroups ~= nil and C_SpecializationInfo.SetActiveSpecGroup ~= nil
+	end
+	return C_SpecializationInfo.SetSpecialization ~= nil and GetNumSpecializations ~= nil
+end
 
-	-- The two choices for the dropdown.
-	function Talents:GetSpecGroups()
+-- Offered when there is something to swap between.
+function SpecSwap:CanOffer()
+	if not self:IsAvailable() then
+		return false
+	end
+	if ns.IsForever then
+		return DualSpecUnlocked()
+	end
+	return (GetNumSpecializations() or 0) > 1
+end
+
+-- The choices for the dropdown: { value, label, icon }.
+function SpecSwap:GetOptions()
+	if ns.IsForever then
 		return {
 			{ value = 1, label = SpecGroupLabel(1) },
 			{ value = 2, label = SpecGroupLabel(2) },
 		}
 	end
-
-	function Talents:Resolve(action)
-		if action.specGroup then
-			return "build", action.specGroup, SpecGroupLabel(action.specGroup)
+	local list = {}
+	for i = 1, (GetNumSpecializations() or 0) do
+		local id, name, _, icon = GetSpecializationInfo(i)
+		if id then
+			table.insert(list, { value = id, label = name, icon = icon and ("|T" .. icon .. ":16:16|t") })
 		end
 	end
+	return list
+end
 
-	function Talents:AppliesNow()
+-- The action's choice: its stored value (specID or specGroup).
+function SpecSwap:Choice(action)
+	if ns.IsForever then
+		return action.specGroup
+	end
+	return action.specID
+end
+
+function SpecSwap:SetChoice(action, value)
+	if ns.IsForever then
+		action.specGroup = value
+	else
+		action.specID = value
+	end
+end
+
+-- Name of a choice, and of the active one.
+function SpecSwap:Label(value)
+	if ns.IsForever then
+		return SpecGroupLabel(value)
+	end
+	return SpecName(value)
+end
+
+function SpecSwap:Active()
+	if ns.IsForever then
+		return ActiveSpecGroup()
+	end
+	local index = GetSpecialization and GetSpecialization()
+	return index and GetSpecializationInfo(index)
+end
+
+function SpecSwap:GetProblem(action)
+	if not self:IsAvailable() then
+		return "Specializations can't be changed in this version of the game."
+	end
+	if ns.IsForever and not DualSpecUnlocked() then
+		return "Dual specialization isn't unlocked on this character."
+	end
+	local value = self:Choice(action)
+	if not value then
+		return "No specialization selected."
+	end
+	if not ns.IsForever and not SpecIndex(value) then
+		return "That specialization isn't available to this character."
+	end
+end
+
+function SpecSwap:Apply(action)
+	local value = self:Choice(action)
+	if not value or self:GetProblem(action) then
+		return false
+	end
+	if ns.IsForever then
+		C_SpecializationInfo.SetActiveSpecGroup(value)
 		return true
 	end
+	return C_SpecializationInfo.SetSpecialization(SpecIndex(value)) ~= false
+end
 
-	function Talents:GetActiveName()
-		local group = ActiveSpecGroup()
-		return SpecGroupLabel(group), group
-	end
-
-	function Talents:IsActive(action)
-		return ActiveSpecGroup() == action.specGroup
-	end
-
-	function Talents:GetProblem(action)
-		if not self:IsAvailable() then
-			return "Talent specializations aren't available in this version of the game."
+-- Switched specialization (by hand or by this addon).
+for _, event in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED" }) do
+	ns:OnOptional(event, function(_, unit)
+		if event == "PLAYER_SPECIALIZATION_CHANGED" and unit and unit ~= "player" then
+			return
 		end
-		if not DualSpecUnlocked() then
-			return "Dual specialization isn't unlocked on this character."
-		end
-		if not action.specGroup then
-			return "No specialization selected."
-		end
-	end
-
-	function Talents:GetWarning()
-		return nil
-	end
-
-	function Talents:Apply(action)
-		if not action.specGroup or not DualSpecUnlocked() then
-			return false
-		end
-		C_SpecializationInfo.SetActiveSpecGroup(action.specGroup)
-		return true
-	end
-
-	-- Switched specialization (by hand or by this addon).
-	ns:OnOptional("ACTIVE_TALENT_GROUP_CHANGED", function()
 		ns:Fire("ProvidersChanged")
 		ns:Fire("SettingsChanged")
 	end)
@@ -916,15 +1020,31 @@ ns:OnOptional("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", function()
 	ns:Fire("ProvidersChanged")
 end)
 
--- TLM's own change notifications.
+-- Furied Loadout Manager's notifications: a build was applied (or failed).
 ns:On("PLAYER_LOGIN", function()
-	local api = TLM()
-	if api and api.RegisterCallback and api.Event then
-		api:RegisterCallback(api.Event.LoadoutListUpdated, function()
+	local api = FLM()
+	if api and api.RegisterCallback then
+		-- Is this about the change this addon started?
+		local function Ours(configID, variationID)
+			local p = Talents.pending
+			return p ~= nil and p.configID == configID and p.variationID == variationID
+				and GetTime() - p.time < 60
+		end
+		api.RegisterCallback("BuildApplied", function(_, configID, variationID)
+			if Ours(configID, variationID) then
+				Talents.pending = nil
+			end
 			ns:Fire("ProvidersChanged")
-		end, Talents)
-		api:RegisterCallback(api.Event.CustomLoadoutApplied, function()
 			ns:Fire("SettingsChanged")
+		end, Talents)
+		-- Only report failures of changes this addon started; changes made in
+		-- Furied Loadout Manager's own panel report their own problems.
+		api.RegisterCallback("BuildApplyFailed", function(_, configID, variationID, reason)
+			if not Ours(configID, variationID) then
+				return
+			end
+			Talents.pending = nil
+			ns:Print("Talent change failed" .. (reason and (": " .. tostring(reason)) or "."))
 		end, Talents)
 	end
 end)
