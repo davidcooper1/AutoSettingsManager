@@ -449,6 +449,23 @@ local allPools = { bgPool, headerBgPool, textPool, linePool, iconPool, buttonPoo
 local Refresh
 local TalentBuildPicker
 
+-- Several events often arrive in the same frame (a spec change fires four,
+-- and addons loading on demand fire one each). Each asks for a rebuild, but
+-- only one is done, on the next frame. A rebuild done directly in the
+-- meantime (Refresh) makes the queued one unnecessary.
+local refreshQueued = false
+local function QueueRefresh()
+	if refreshQueued then
+		return
+	end
+	refreshQueued = true
+	C_Timer.After(0, function()
+		if refreshQueued then
+			Refresh()
+		end
+	end)
+end
+
 -- Marks the visible tab as changed. Without rebuild, only the save state is
 -- updated (used while typing in a name field so it keeps focus).
 -- A tab counts as changed only while its draft differs from what is saved,
@@ -475,7 +492,7 @@ local function Changed()
 	UpdateSaveState()
 	-- Rebuild after the click that triggered it has finished (a menu may be
 	-- closing on one of the widgets about to be recycled).
-	C_Timer.After(0, Refresh)
+	QueueRefresh()
 end
 
 local function Place(widget, x, y)
@@ -1513,7 +1530,7 @@ local function DrawEncounterTab(width)
 		for _, opt in ipairs(options) do
 			root:CreateRadio((opt.icon and (opt.icon .. " ") or "") .. opt.label, function(value) return value == encounterSpec end, function(value)
 				encounterSpec = value
-				C_Timer.After(0, Refresh)
+				QueueRefresh()
 			end, opt.value)
 		end
 	end)
@@ -1555,6 +1572,7 @@ local function DrawEncounterTab(width)
 end
 
 function Refresh()
+	refreshQueued = false
 	if not panel:IsVisible() or not ns.db then
 		return
 	end
@@ -1730,13 +1748,13 @@ StaticPopupDialogs.AUTOSETTINGSMANAGER_UNSAVED = {
 }
 scroll:HookScript("OnSizeChanged", function()
 	if panel:IsVisible() then
-		Refresh()
+		QueueRefresh()
 	end
 end)
 
 local function RefreshIfShown()
 	if panel:IsVisible() then
-		Refresh()
+		QueueRefresh()
 	end
 end
 ns:RegisterCallback("ProvidersChanged", RefreshIfShown)
