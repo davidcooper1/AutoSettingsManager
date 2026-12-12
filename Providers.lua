@@ -32,21 +32,50 @@ local GetAddOnInfo = C_AddOns and C_AddOns.GetAddOnInfo or GetAddOnInfo
 local IsAddOnLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
 local GetAddOnMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
 
-local function FindSVName(db)
-	if dbSVName[db] ~= nil then
-		return dbSVName[db] or nil
-	end
-	local sv = db.sv
-	if type(sv) == "table" then
-		for k, v in pairs(_G) do
-			if v == sv and type(k) == "string" then
-				dbSVName[db] = k
-				return k
+-- The SavedVariables name of each database. A database doesn't know its own
+-- name, so the globals are searched for the table it saves to. That search
+-- covers well over 100,000 globals, so every database still unnamed is looked
+-- for in the same single pass.
+local function FindSVNames(list)
+	local wanted, count = {}, 0
+	for _, db in ipairs(list) do
+		if dbSVName[db] == nil then
+			if type(db.sv) == "table" then
+				wanted[db.sv] = wanted[db.sv] or {}
+				table.insert(wanted[db.sv], db)
+				count = count + 1
+			else
+				dbSVName[db] = false
 			end
 		end
 	end
-	dbSVName[db] = false
-	return nil
+	if count > 0 then
+		for k, v in pairs(_G) do
+			local dbs = wanted[v]
+			if dbs and type(k) == "string" then
+				for _, db in ipairs(dbs) do
+					dbSVName[db] = k
+				end
+				wanted[v] = nil
+				count = count - #dbs
+				if count == 0 then
+					break
+				end
+			end
+		end
+	end
+	for _, dbs in pairs(wanted) do
+		for _, db in ipairs(dbs) do
+			dbSVName[db] = false
+		end
+	end
+end
+
+local function FindSVName(db)
+	if dbSVName[db] == nil then
+		FindSVNames({ db })
+	end
+	return dbSVName[db] or nil
 end
 
 -- Fallback when the database was created before we could watch ADDON_LOADED:
@@ -69,21 +98,33 @@ local function GuessOwner(svName)
 	return best
 end
 
+-- Set when a database is found that the cached list (GetDatabases) lacks.
+local listStale = true
+
 local function ScanRegistry(attributeTo)
 	local AceDB = GetAceDB()
 	if not AceDB or type(AceDB.db_registry) ~= "table" then
 		return
 	end
+	local new = {}
 	for db in pairs(AceDB.db_registry) do
 		if type(db) == "table" and not db.parent and dbOwner[db] == nil then
-			-- Prefer matching the SavedVariables name to a loaded addon; fall back to
-			-- the addon whose ADDON_LOADED event we're handling.
-			local owner = GuessOwner(FindSVName(db))
-			if not owner and attributeTo and attributeTo ~= ADDON_NAME then
-				owner = attributeTo
-			end
-			dbOwner[db] = owner or false
+			table.insert(new, db)
 		end
+	end
+	if #new == 0 then
+		return
+	end
+	listStale = true
+	FindSVNames(new)
+	for _, db in ipairs(new) do
+		-- Prefer matching the SavedVariables name to a loaded addon; fall back to
+		-- the addon whose ADDON_LOADED event we're handling.
+		local owner = GuessOwner(FindSVName(db))
+		if not owner and attributeTo and attributeTo ~= ADDON_NAME then
+			owner = attributeTo
+		end
+		dbOwner[db] = owner or false
 	end
 end
 
@@ -108,8 +149,16 @@ end
 
 -- Returns a list of { key, addon, sv, title, db } for every AceDB database
 -- currently registered. key is what rules store.
+-- The list is kept and reused: it is asked for many times on every check and
+-- page refresh (each addon action's dropdown, warning and current profile),
+-- and only changes when an addon creates a new database.
+local databaseList
+
 function AceDBProvider:GetDatabases()
 	ScanRegistry(nil)
+	if databaseList and not listStale then
+		return databaseList
+	end
 	local AceDB = GetAceDB()
 	local list = {}
 	if not AceDB or type(AceDB.db_registry) ~= "table" then
@@ -143,7 +192,8 @@ function AceDBProvider:GetDatabases()
 		a.sortKey = a.title:lower()
 	end
 	table.sort(list, function(a, b) return a.sortKey < b.sortKey end)
-	addOnList = list
+	databaseList = list
+	listStale = false
 	return list
 end
 
